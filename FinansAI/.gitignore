@@ -1,0 +1,15 @@
+# Gizli anahtarlar
+.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Yerel veri
+data/*.csv
+data/*.db
+data/*.db-journal
+
+# Streamlit Cloud gizli anahtarları
+.streamlit/secrets.toml
