@@ -26,6 +26,7 @@ from core.anomaly_detector import AnomalyDetector
 from core.data_loader import OHLCV
 from core.hybrid_predictor import HybridPredictor
 from core.monte_carlo import MonteCarloSimulator
+from core.global_assets import floor_lot, lot_step
 from core.position_sizing import (
     DEFAULT_MAX_FRACTION,
     DEFAULT_RISK_BUDGET,
@@ -150,6 +151,7 @@ class Backtester:
         df = df[OHLCV].dropna()
         signals = self.generate_signals(df)
         cost = self.commission + self.slippage
+        step = lot_step(ticker) if ticker else 1.0     # kripto / gram altın kesirli lot
 
         cash, qty = float(self.initial_capital), 0
         entry_price = entry_cost = sl = tp = 0.0
@@ -178,7 +180,7 @@ class Backtester:
             if pending is not None:
                 if pending["side"] == "BUY" and qty == 0:
                     equity_now = cash
-                    q = int(math.floor(pending["fraction"] * equity_now / (o * (1 + cost))))
+                    q = floor_lot(pending["fraction"] * equity_now / (o * (1 + cost)), step)
                     if q > 0:
                         entry_cost = q * o * (1 + cost)
                         cash -= entry_cost

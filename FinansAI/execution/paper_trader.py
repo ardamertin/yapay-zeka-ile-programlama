@@ -32,7 +32,14 @@ from typing import TYPE_CHECKING, Callable, Iterator
 import numpy as np
 import pandas as pd
 
-from core.global_assets import get_last_price, get_live_usdtry, quote_to_wallet_factor, wallet_currency
+from core.global_assets import (
+    floor_lot as _floor_lot,
+    get_last_price,
+    get_live_usdtry,
+    lot_step,
+    quote_to_wallet_factor,
+    wallet_currency,
+)
 from core.position_sizing import (
     DEFAULT_MAX_FRACTION,
     DEFAULT_RISK_BUDGET,
@@ -132,21 +139,6 @@ def _ts(ts: str | datetime | pd.Timestamp | None) -> str:
     if ts is None:
         return _now()
     return pd.Timestamp(ts).isoformat()
-
-
-def lot_step(ticker: str) -> float:
-    """Minimum işlem adımı: kripto 0,000001; gram altın 0,01 gram; diğerleri tam adet."""
-    t = ticker.upper()
-    if t.endswith(("-USD", "-EUR", "-USDT")):
-        return 1e-6
-    if t == "GRAM-ALTIN":
-        return 0.01
-    return 1.0
-
-
-def _floor_lot(qty: float, step: float) -> float:
-    lots = math.floor(qty / step + 1e-9)
-    return int(lots) if step == 1.0 else round(lots * step, 8)
 
 
 def normalize_currency(cur: str) -> str:

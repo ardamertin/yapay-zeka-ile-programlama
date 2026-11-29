@@ -38,6 +38,7 @@ from core.global_assets import (  # noqa: E402
     fetch_global_snapshot,
     get_live_usdtry_with_source,
     list_assets,
+    lot_step,
     quote_to_wallet_factor,
     search_assets,
 )
@@ -45,7 +46,7 @@ from core.global_screener import GlobalScreener  # noqa: E402
 from core.hybrid_predictor import HybridPredictor  # noqa: E402
 from core.monte_carlo import MonteCarloSimulator  # noqa: E402
 from execution.broker_adapter import MidasWebhookAdapter, Order, OrderStatus, OrderType  # noqa: E402
-from execution.paper_trader import FX_SPREAD, PaperTrader, lot_step  # noqa: E402
+from execution.paper_trader import FX_SPREAD, PaperTrader  # noqa: E402
 from ui import charts  # noqa: E402
 from ui.components import (  # noqa: E402
     ACTION_TONES,
@@ -632,7 +633,7 @@ with tab3:
             open_syms = list(positions["ticker"]) if not positions.empty else []
             options = list(dict.fromkeys([a.symbol for a in list_assets()] + [symbol] + open_syms))
             universe = st.multiselect("Tarama evreni", options, default=list(dict.fromkeys([symbol] + open_syms)),
-                                      format_func=short, key="bot_universe",
+                                      format_func=short, key=f"bot_universe_{symbol}",
                                       help="Açık pozisyonlar Stop-Loss/Take-Profit kontrolü için otomatik eklenir.")
             o1, o2 = st.columns(2)
             fast = o1.toggle("Hızlı tarama (LSTM kapalı)", value=len(universe) > 1, key="bot_fast")
@@ -808,7 +809,7 @@ with tab4:
              "green" if m["Win Rate (%)"] >= 50 else "amber", "grey"),
             ("Sharpe Oranı", f"{m['Sharpe Oranı']:.2f}", "yıllıklandırılmış",
              "green" if m["Sharpe Oranı"] >= 1 else "amber" if m["Sharpe Oranı"] > 0 else "red", "grey"),
-            ("Maksimum Düşüş", f"−%{m['Maksimum Düşüş (%)']:.2f}", f"Al-Tut −%{m['Al-Tut Maks. Düşüş (%)']:.2f}", "red",
+            ("Maksimum Düşüş", f"−%{abs(m['Maksimum Düşüş (%)']):.2f}", f"Al-Tut −%{abs(m['Al-Tut Maks. Düşüş (%)']):.2f}", "red",
              "green" if m["Maksimum Düşüş (%)"] < m["Al-Tut Maks. Düşüş (%)"] else "red"),
             ("Profit Factor", "∞" if np.isinf(m["Profit Factor"]) else f"{m['Profit Factor']:.2f}",
              f"ort. işlem {m['Ortalama İşlem Getirisi (%)']:+.2f}%", "purple", "grey"),

@@ -11,6 +11,7 @@ Küresel çoklu varlık evreni, para birimi eşlemesi, canlı döviz kuru ve esn
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass
 
@@ -114,6 +115,24 @@ def asset_info(symbol: str, name: str | None = None) -> AssetInfo:
     cat = category_of(s)
     default_name = ASSET_UNIVERSE.get(cat, {}).get(s, s)
     return AssetInfo(s, name or default_name, cat, quote_currency(s), wallet_currency(s), s == GRAM_ALTIN)
+
+
+def lot_step(symbol: str) -> float:
+    """Minimum işlem adımı: kripto 0,000001; gram altın 0,01 gram; diğerleri tam adet."""
+    t = normalize_symbol(symbol)
+    if t.endswith(("-USD", "-EUR", "-USDT")):
+        return 1e-6
+    if t == GRAM_ALTIN:
+        return 0.01
+    return 1.0
+
+
+def floor_lot(qty: float, step: float) -> float:
+    """Adedi lot adımına aşağı yuvarlar (tam adette int döner)."""
+    if not math.isfinite(qty) or qty <= 0:
+        return 0
+    lots = math.floor(qty / step + 1e-9)
+    return int(lots) if step == 1.0 else round(lots * step, 8)
 
 
 def list_assets(categories: list[str] | None = None) -> list[AssetInfo]:
