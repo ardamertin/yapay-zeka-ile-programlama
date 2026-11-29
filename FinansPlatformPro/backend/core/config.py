@@ -1,0 +1,75 @@
+"""Merkezî uygulama ayarları — marka adı dahil tüm yapılandırmanın tek kaynağı."""
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+APP_NAME: str = os.getenv("APP_NAME", "FinansCore")
+APP_DOMAIN: str = os.getenv("APP_DOMAIN", "finanscore.com.tr")
+
+DEFAULT_NEWS_RSS = "https://news.google.com/rss/search?q={query}&hl={hl}&gl={gl}&ceid={ceid}"
+
+
+def _csv_env(name: str, default: str) -> list[str]:
+    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+
+
+def normalize_database_url(url: str) -> str:
+    """Supabase/Render biçimindeki `postgres://` ve `postgresql://` adreslerini psycopg 3 sürücüsüne yönlendirir."""
+    url = url.strip()
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = APP_NAME
+    app_domain: str = APP_DOMAIN
+    app_version: str = os.getenv("APP_VERSION", "1.1.0")
+    database_url: str = normalize_database_url(os.getenv("DATABASE_URL") or f"sqlite:///{(BASE_DIR / 'finans.db').as_posix()}")
+    cors_origins: list[str] = field(default_factory=lambda: _csv_env("CORS_ORIGINS", "*"))
+    cors_origin_regex: str | None = os.getenv("CORS_ORIGIN_REGEX") or None  # ör. Vercel önizlemeleri: https://.*\.vercel\.app
+
+    # Veritabanı bağlantı havuzu (yalnızca PostgreSQL)
+    db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
+    db_max_overflow: int = int(os.getenv("DB_MAX_OVERFLOW", "5"))
+    db_pool_recycle: int = int(os.getenv("DB_POOL_RECYCLE", "300"))
+
+    # Oturum belirteci (PIN korumalı hesaplar). Üretimde SECRET_KEY sabit verilmelidir; aksi hâlde
+    # her yeniden başlatmada oturumlar geçersizleşir.
+    secret_key: str = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)
+    token_ttl_hours: int = int(os.getenv("TOKEN_TTL_HOURS", "168"))
+    pin_max_attempts: int = int(os.getenv("PIN_MAX_ATTEMPTS", "5"))
+    pin_lock_minutes: int = int(os.getenv("PIN_LOCK_MINUTES", "5"))
+
+    # Önbellek süreleri (saniye)
+    quote_cache_ttl: int = int(os.getenv("QUOTE_CACHE_TTL", "60"))
+    history_cache_ttl: int = int(os.getenv("HISTORY_CACHE_TTL", "300"))
+    search_cache_ttl: int = int(os.getenv("SEARCH_CACHE_TTL", "3600"))
+    ai_cache_ttl: int = int(os.getenv("AI_CACHE_TTL", "600"))
+    news_cache_ttl: int = int(os.getenv("NEWS_CACHE_TTL", "900"))
+
+    # Haber yedek kaynağı: {query}, {hl}, {gl}, {ceid} yer tutuculu RSS adresi (boş bırakılırsa kapalı)
+    news_rss_template: str = os.getenv("NEWS_RSS_TEMPLATE", DEFAULT_NEWS_RSS)
+
+    # Sanal cüzdan başlangıç bakiyeleri
+    initial_try_balance: Decimal = Decimal(os.getenv("INITIAL_TRY_BALANCE", "100000"))
+    initial_usd_balance: Decimal = Decimal(os.getenv("INITIAL_USD_BALANCE", "10000"))
+    fx_spread: Decimal = Decimal(os.getenv("FX_SPREAD", "0.002"))  # 0.002 = %0,2
+
+    monte_carlo_simulations: int = int(os.getenv("MONTE_CARLO_SIMULATIONS", "1000"))
+
+
+settings = Settings()
+
+DISCLAIMER = (
+    "Bu içerik yapay zekâ modelleri tarafından üretilmiştir ve yatırım tavsiyesi değildir. "
+    "Yatırım kararlarınızı kendi araştırmanıza dayanarak veriniz."
+)

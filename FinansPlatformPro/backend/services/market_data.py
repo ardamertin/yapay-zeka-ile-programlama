@@ -1,0 +1,439 @@
+"""Piyasa verisi servisi: yfinance + TTL önbellek + Lightweight Charts uyumlu çıktı."""
+from __future__ import annotations
+
+import logging
+import math
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable
+
+import numpy as np
+import pandas as pd
+from cachetools import TTLCache
+
+from backend.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+GRAM_ALTIN = "GRAM-ALTIN"
+TROY_OUNCE_GRAMS = 31.1034768
+
+CATALOG: dict[str, dict[str, Any]] = {
+    "bist": {
+        "label": "BIST 100",
+        "assets": [
+            ("THYAO.IS", "Türk Hava Yolları"),
+            ("ASELS.IS", "Aselsan"),
+            ("GARAN.IS", "Garanti BBVA"),
+            ("KCHOL.IS", "Koç Holding"),
+            ("TUPRS.IS", "Tüpraş"),
+            ("SASA.IS", "SASA Polyester"),
+            ("EREGL.IS", "Ereğli Demir Çelik"),
+            ("BIMAS.IS", "BİM Mağazalar"),
+            ("AKBNK.IS", "Akbank"),
+            ("FROTO.IS", "Ford Otosan"),
+            ("ISCTR.IS", "İş Bankası (C)"),
+            ("YKBNK.IS", "Yapı Kredi Bankası"),
+            ("SAHOL.IS", "Sabancı Holding"),
+            ("TCELL.IS", "Turkcell"),
+            ("PGSUS.IS", "Pegasus Hava Yolları"),
+            ("SISE.IS", "Şişecam"),
+        ],
+    },
+    "abd": {
+        "label": "ABD Devleri",
+        "assets": [
+            ("NVDA", "NVIDIA"),
+            ("AMD", "Advanced Micro Devices"),
+            ("TSLA", "Tesla"),
+            ("AAPL", "Apple"),
+            ("MSFT", "Microsoft"),
+            ("AMZN", "Amazon"),
+            ("META", "Meta Platforms"),
+            ("GOOGL", "Alphabet (Google)"),
+            ("PLTR", "Palantir"),
+        ],
+    },
+    "endeksler": {
+        "label": "Küresel Endeksler",
+        "assets": [
+            ("XU100.IS", "BIST 100 Endeksi"),
+            ("^GSPC", "S&P 500"),
+            ("^IXIC", "Nasdaq Bileşik"),
+            ("^GDAXI", "DAX 40"),
+        ],
+    },
+    "emtia_doviz": {
+        "label": "Emtia & Döviz",
+        "assets": [
+            ("GC=F", "Ons Altın"),
+            ("SI=F", "Gümüş"),
+            ("BZ=F", "Brent Petrol"),
+            ("USDTRY=X", "Dolar / TL"),
+            ("EURTRY=X", "Euro / TL"),
+            (GRAM_ALTIN, "Gram Altın (hesaplanan)"),
+        ],
+    },
+    "kripto": {
+        "label": "Kripto Paralar",
+        "assets": [
+            ("BTC-USD", "Bitcoin"),
+            ("ETH-USD", "Ethereum"),
+            ("SOL-USD", "Solana"),
+        ],
+    },
+}
+
+_CURRENCY_OVERRIDES = {
+    "XU100.IS": "TRY", "^GSPC": "USD", "^IXIC": "USD", "^GDAXI": "EUR",
+    "USDTRY=X": "TRY", "EURTRY=X": "TRY", GRAM_ALTIN: "TRY",
+}
+_SYMBOL_ALIASES = {"GRAMALTIN": GRAM_ALTIN, "GRAM ALTIN": GRAM_ALTIN, "GRAM_ALTIN": GRAM_ALTIN, "XU100": "XU100.IS"}
+
+ASSET_INDEX: dict[str, dict[str, str]] = {
+    symbol: {"symbol": symbol, "name": name, "category": key, "category_label": cat["label"]}
+    for key, cat in CATALOG.items()
+    for symbol, name in cat["assets"]
+}
+
+ALLOWED_PERIODS = {"5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"}
+ALLOWED_INTERVALS = {"15m", "30m", "60m", "1h", "1d", "1wk", "1mo"}
+DAILY_INTERVALS = {"1d", "5d", "1wk", "1mo", "3mo"}
+_INTRADAY_MAX_PERIOD = {"15m": {"5d", "1mo"}, "30m": {"5d", "1mo"}, "60m": {"5d", "1mo", "3mo", "6mo", "1y", "2y"},
+                        "1h": {"5d", "1mo", "3mo", "6mo", "1y", "2y"}}
+
+
+class MarketDataError(Exception):
+    """Kullanıcıya gösterilebilir Türkçe mesaj taşıyan piyasa verisi hatası."""
+
+    def __init__(self, message: str, status_code: int = 404):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+# --------------------------------------------------------------------------- önbellek
+_lock = threading.RLock()
+_history_cache: TTLCache = TTLCache(maxsize=1024, ttl=settings.history_cache_ttl)
+_quote_cache: TTLCache = TTLCache(maxsize=2048, ttl=settings.quote_cache_ttl)
+_search_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.search_cache_ttl)
+_stale_history: dict[tuple, pd.DataFrame] = {}  # API limiti / ağ hatasında son başarılı veri
+_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="piyasa")
+
+
+def clear_cache() -> None:
+    with _lock:
+        _history_cache.clear()
+        _quote_cache.clear()
+        _search_cache.clear()
+        _stale_history.clear()
+
+
+# --------------------------------------------------------------------------- yardımcılar
+def normalize_symbol(symbol: str) -> str:
+    cleaned = (symbol or "").strip().upper()
+    if not cleaned:
+        raise MarketDataError("Sembol boş olamaz.", 400)
+    return _SYMBOL_ALIASES.get(cleaned, cleaned)
+
+
+def resolve_currency(symbol: str, df: pd.DataFrame | None = None) -> str:
+    if symbol in _CURRENCY_OVERRIDES:
+        return _CURRENCY_OVERRIDES[symbol]
+    if df is not None and df.attrs.get("currency"):
+        return str(df.attrs["currency"]).upper()
+    if symbol.endswith(".IS") or symbol.endswith("TRY=X"):
+        return "TRY"
+    return "USD"
+
+
+def asset_info(symbol: str) -> dict[str, str]:
+    return ASSET_INDEX.get(symbol, {"symbol": symbol, "name": symbol, "category": "ozel", "category_label": "Özel Arama"})
+
+
+def is_daily(interval: str) -> bool:
+    return interval in DAILY_INTERVALS
+
+
+def _validate(period: str, interval: str) -> None:
+    if period not in ALLOWED_PERIODS:
+        raise MarketDataError(f"Geçersiz dönem: '{period}'. Geçerli değerler: {', '.join(sorted(ALLOWED_PERIODS))}.", 400)
+    if interval not in ALLOWED_INTERVALS:
+        raise MarketDataError(f"Geçersiz aralık: '{interval}'. Geçerli değerler: {', '.join(sorted(ALLOWED_INTERVALS))}.", 400)
+    allowed = _INTRADAY_MAX_PERIOD.get(interval)
+    if allowed is not None and period not in allowed:
+        raise MarketDataError(f"'{interval}' aralığı için en fazla şu dönemler kullanılabilir: {', '.join(sorted(allowed))}.", 400)
+
+
+def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
+    cols = ["Open", "High", "Low", "Close", "Volume"]
+    missing = [c for c in cols if c not in df.columns]
+    for c in missing:
+        df[c] = 0.0 if c == "Volume" else np.nan
+    out = df[cols].copy()
+    out = out.dropna(subset=["Close"])
+    for c in ("Open", "High", "Low"):
+        out[c] = out[c].fillna(out["Close"])
+    out["Volume"] = out["Volume"].fillna(0)
+    idx = pd.to_datetime(out.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    out.index = idx
+    out = out[~out.index.duplicated(keep="last")].sort_index()
+    out.attrs = dict(df.attrs)
+    return out
+
+
+# --------------------------------------------------------------------------- veri çekme
+def _download(symbol: str, period: str, interval: str) -> pd.DataFrame:
+    """Tek dış veri kaynağı noktası (testlerde monkeypatch edilir)."""
+    import yfinance as yf
+
+    ticker = yf.Ticker(symbol)
+    df = ticker.history(period=period, interval=interval, auto_adjust=False, actions=False)
+    try:
+        currency = (ticker.history_metadata or {}).get("currency")
+        if currency:
+            df.attrs["currency"] = currency
+    except Exception:  # pragma: no cover - meta veri isteğe bağlı
+        pass
+    return df
+
+
+def _gram_altin_history(period: str, interval: str) -> pd.DataFrame:
+    gold = get_history("GC=F", period, interval)
+    usdtry = get_history("USDTRY=X", period, interval)
+    if is_daily(interval):
+        gold = gold.copy()
+        gold.index = gold.index.normalize()
+        gold = gold[~gold.index.duplicated(keep="last")]
+        usd_close = usdtry["Close"].copy()
+        usd_close.index = usd_close.index.normalize()
+        usd_close = usd_close[~usd_close.index.duplicated(keep="last")]
+    else:
+        usd_close = usdtry["Close"]
+    rate = usd_close.reindex(gold.index.union(usd_close.index)).sort_index().ffill().reindex(gold.index)
+    factor = rate / TROY_OUNCE_GRAMS
+    out = pd.DataFrame(index=gold.index)
+    for c in ("Open", "High", "Low", "Close"):
+        out[c] = gold[c] * factor
+    out["Volume"] = gold["Volume"]
+    out = out.dropna(subset=["Close"])
+    out.attrs["currency"] = "TRY"
+    return out
+
+
+def get_history(symbol: str, period: str = "1y", interval: str = "1d") -> pd.DataFrame:
+    symbol = normalize_symbol(symbol)
+    _validate(period, interval)
+    key = (symbol, period, interval)
+    with _lock:
+        cached = _history_cache.get(key)
+    if cached is not None:
+        return cached
+
+    try:
+        df = _gram_altin_history(period, interval) if symbol == GRAM_ALTIN else _clean_frame(_download(symbol, period, interval))
+    except MarketDataError:
+        raise
+    except Exception as exc:
+        logger.warning("Veri çekilemedi %s: %s", symbol, exc)
+        df = None
+
+    if df is None or df.empty:
+        with _lock:
+            stale = _stale_history.get(key)
+        if stale is not None:
+            return stale
+        if df is None:
+            raise MarketDataError("Veri sağlayıcısına şu anda ulaşılamıyor. Lütfen birkaç dakika sonra tekrar deneyin.", 503)
+        raise MarketDataError(f"'{symbol}' sembolü için veri bulunamadı.", 404)
+
+    with _lock:
+        _history_cache[key] = df
+        _stale_history[key] = df
+    return df
+
+
+# --------------------------------------------------------------------------- göstergeler
+def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    close = out["Close"]
+    out["EMA9"] = close.ewm(span=9, adjust=False).mean()
+    out["EMA21"] = close.ewm(span=21, adjust=False).mean()
+    mid = close.rolling(20).mean()
+    std = close.rolling(20).std(ddof=0)
+    out["BB_MIDDLE"] = mid
+    out["BB_UPPER"] = mid + 2 * std
+    out["BB_LOWER"] = mid - 2 * std
+    return out
+
+
+def format_time(ts: pd.Timestamp, interval: str) -> str | int:
+    if is_daily(interval):
+        return ts.strftime("%Y-%m-%d")
+    return int(pd.Timestamp(ts).tz_localize("UTC").timestamp()) if ts.tzinfo is None else int(ts.timestamp())
+
+
+def _num(value: float, digits: int = 6) -> float | None:
+    if value is None or (isinstance(value, float) and (math.isnan(value) or math.isinf(value))):
+        return None
+    return round(float(value), digits)
+
+
+def _line(df: pd.DataFrame, column: str, times: list) -> list[dict]:
+    return [{"time": t, "value": _num(v)} for t, v in zip(times, df[column].to_numpy()) if not pd.isna(v)]
+
+
+def get_chart(symbol: str, period: str = "1y", interval: str = "1d") -> dict[str, Any]:
+    symbol = normalize_symbol(symbol)
+    raw = get_history(symbol, period, interval)
+    df = compute_indicators(raw)
+    times = [format_time(ts, interval) for ts in df.index]
+    candles = [
+        {"time": t, "open": _num(o), "high": _num(h), "low": _num(lo), "close": _num(c), "volume": _num(v, 2) or 0.0}
+        for t, o, h, lo, c, v in zip(times, df["Open"], df["High"], df["Low"], df["Close"], df["Volume"])
+    ]
+    volume = [
+        {"time": t, "value": _num(v, 2) or 0.0, "color": "#26a69a" if c >= o else "#ef5350"}
+        for t, o, c, v in zip(times, df["Open"], df["Close"], df["Volume"])
+    ]
+    info = asset_info(symbol)
+    return {
+        "symbol": symbol,
+        "name": info["name"],
+        "category": info["category_label"],
+        "currency": resolve_currency(symbol, raw),
+        "period": period,
+        "interval": interval,
+        "candles": candles,
+        "volume": volume,
+        "indicators": {
+            "ema9": _line(df, "EMA9", times),
+            "ema21": _line(df, "EMA21", times),
+            "bollinger_upper": _line(df, "BB_UPPER", times),
+            "bollinger_middle": _line(df, "BB_MIDDLE", times),
+            "bollinger_lower": _line(df, "BB_LOWER", times),
+        },
+        "quote": _quote_from_frame(symbol, raw),
+    }
+
+
+# --------------------------------------------------------------------------- fiyatlar
+def _quote_from_frame(symbol: str, df: pd.DataFrame) -> dict[str, Any]:
+    last = float(df["Close"].iloc[-1])
+    prev = float(df["Close"].iloc[-2]) if len(df) > 1 else last
+    change = last - prev
+    info = asset_info(symbol)
+    return {
+        "symbol": symbol,
+        "name": info["name"],
+        "category": info["category_label"],
+        "currency": resolve_currency(symbol, df),
+        "price": _num(last),
+        "previous_close": _num(prev),
+        "change": _num(change),
+        "change_pct": _num((change / prev * 100) if prev else 0.0, 4),
+        "updated_at": df.index[-1].isoformat(),
+    }
+
+
+def get_quote(symbol: str) -> dict[str, Any]:
+    symbol = normalize_symbol(symbol)
+    with _lock:
+        cached = _quote_cache.get(symbol)
+    if cached is not None:
+        return cached
+    quote = _quote_from_frame(symbol, get_history(symbol, "5d", "1d"))
+    with _lock:
+        _quote_cache[symbol] = quote
+    return quote
+
+
+def get_quotes(symbols: list[str]) -> list[dict[str, Any]]:
+    def safe(sym: str) -> dict[str, Any]:
+        try:
+            return get_quote(sym)
+        except MarketDataError as exc:
+            return {"symbol": sym, "name": asset_info(sym)["name"], "error": exc.message}
+
+    return list(_executor.map(safe, symbols))
+
+
+def get_usdtry() -> float:
+    return float(get_quote("USDTRY=X")["price"])
+
+
+def get_market_overview(category: str | None = None) -> dict[str, Any]:
+    if category is not None and category not in CATALOG:
+        raise MarketDataError(f"Geçersiz kategori: '{category}'. Geçerli değerler: {', '.join(CATALOG)}.", 400)
+    keys = [category] if category else list(CATALOG)
+    return {
+        key: {"label": CATALOG[key]["label"], "quotes": get_quotes([s for s, _ in CATALOG[key]["assets"]])}
+        for key in keys
+    }
+
+
+def list_catalog() -> dict[str, Any]:
+    return {
+        key: {"label": cat["label"], "assets": [{"symbol": s, "name": n} for s, n in cat["assets"]]}
+        for key, cat in CATALOG.items()
+    }
+
+
+# --------------------------------------------------------------------------- arama
+def _tr_fold(text: str) -> str:
+    table = str.maketrans({"İ": "i", "I": "ı", "Ş": "ş", "Ğ": "ğ", "Ü": "ü", "Ö": "ö", "Ç": "ç"})
+    folded = text.translate(table).lower()
+    return folded.translate(str.maketrans("ıişğüöç", "iisguoc"))
+
+
+def _remote_search(query: str, limit: int) -> list[dict[str, str]]:
+    import yfinance as yf
+
+    results = yf.Search(query, max_results=limit, news_count=0).quotes or []
+    return [
+        {
+            "symbol": q.get("symbol", ""),
+            "name": q.get("shortname") or q.get("longname") or q.get("symbol", ""),
+            "exchange": q.get("exchDisp") or q.get("exchange") or "",
+            "type": q.get("typeDisp") or q.get("quoteType") or "",
+            "source": "arama",
+        }
+        for q in results
+        if q.get("symbol")
+    ]
+
+
+def search(query: str, limit: int = 10, remote: Callable[[str, int], list[dict]] | None = None) -> list[dict[str, str]]:
+    query = (query or "").strip()
+    if len(query) < 1:
+        raise MarketDataError("Arama ifadesi en az 1 karakter olmalıdır.", 400)
+    key = (_tr_fold(query), limit)
+    with _lock:
+        cached = _search_cache.get(key)
+    if cached is not None:
+        return cached
+
+    needle = _tr_fold(query)
+    local = [
+        {"symbol": a["symbol"], "name": a["name"], "exchange": a["category_label"], "type": "Katalog", "source": "katalog"}
+        for a in ASSET_INDEX.values()
+        if needle in _tr_fold(a["symbol"]) or needle in _tr_fold(a["name"])
+    ]
+    try:
+        external = (remote or _remote_search)(query, limit)
+    except Exception as exc:
+        logger.info("Uzak arama başarısız: %s", exc)
+        external = []
+
+    seen: set[str] = set()
+    merged: list[dict[str, str]] = []
+    for item in local + external:
+        if item["symbol"] not in seen:
+            seen.add(item["symbol"])
+            merged.append(item)
+    merged = merged[:limit]
+    with _lock:
+        _search_cache[key] = merged
+    return merged

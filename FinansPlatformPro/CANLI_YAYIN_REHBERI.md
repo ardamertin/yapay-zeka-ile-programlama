@@ -1,0 +1,110 @@
+# Canlı Yayın Rehberi
+
+Mimari: **Supabase** (PostgreSQL) → **Render** veya **Railway** (FastAPI arka uç) → **Vercel** (Next.js ön yüz) → **.com.tr** alan adı.
+
+> Marka adı yalnızca `APP_NAME` ortam değişkeninden okunur. Aşağıdaki `alanadiniz.com.tr` ifadesini kendi alan adınızla değiştirin.
+
+---
+
+## 0. Hazırlık — GitHub
+
+```powershell
+git init
+git add .
+git commit -m "İlk sürüm"
+git branch -M main
+git remote add origin https://github.com/KULLANICI/DEPO.git
+git push -u origin main
+```
+
+`.env`, `*.db`, `.venv/` ve `node_modules/` `.gitignore` sayesinde depoya **gönderilmez**. Örnek değerler `.env.example` ve `frontend/.env.example` dosyalarındadır.
+
+---
+
+## 1. Veritabanı — Supabase
+
+1. [supabase.com](https://supabase.com) → **New project**. Bölge: **Central EU (Frankfurt)**. Güçlü bir veritabanı şifresi belirleyin.
+2. **Connect** → **Session pooler** sekmesindeki bağlantı adresini kopyalayın:
+   `postgresql://postgres.PROJE_ID:SIFRE@aws-0-eu-central-1.pooler.supabase.com:5432/postgres`
+   - *Direct connection* yalnızca IPv6 destekler; Render/Railway için **Session pooler** kullanın.
+   - `postgres://` / `postgresql://` ön eki uygulama tarafından otomatik olarak `postgresql+psycopg://` sürücüsüne çevrilir.
+3. Tablo oluşturmanıza gerek yoktur: arka uç ilk açılışta tabloları kurar, eski veritabanlarına eksik sütunları (ör. `pin_hash`) otomatik ekler.
+
+---
+
+## 2. Arka Uç — Render (önerilen)
+
+1. [render.com](https://render.com) → **New → Blueprint** → GitHub deposunu seçin. Kök dizindeki `render.yaml` okunur.
+2. İstenen değişkenleri girin:
+
+| Değişken | Değer |
+|---|---|
+| `APP_NAME` | Marka adınız |
+| `APP_DOMAIN` | `alanadiniz.com.tr` |
+| `DATABASE_URL` | Supabase Session pooler adresi |
+| `CORS_ORIGINS` | `https://alanadiniz.com.tr,https://www.alanadiniz.com.tr` |
+| `SECRET_KEY` | Render otomatik üretir (PIN oturumlarını imzalar — **değiştirmeyin**) |
+
+3. Dağıtım bitince `https://<servis>.onrender.com/api/v1/health` adresi şunu döndürmelidir:
+   `{"status": "sağlıklı", "database": "bağlı", "database_engine": "postgresql", ...}`
+
+> Ücretsiz planda servis 15 dakika boşta kalınca uyur; ilk istek ~30–60 sn sürebilir. Canlı yayın için **Starter** plan önerilir.
+
+### Alternatif — Railway
+
+**New Project → Deploy from GitHub repo**. Kök dizindeki `Dockerfile` ve `railway.json` kullanılır (sağlık kontrolü: `/api/v1/health`). Yukarıdaki değişkenleri **Variables** sekmesine girin. `SECRET_KEY` için:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+---
+
+## 3. Ön Yüz — Vercel
+
+1. [vercel.com](https://vercel.com) → **Add New → Project** → aynı depo.
+2. **Root Directory:** `frontend` (çerçeve otomatik olarak Next.js algılanır; `frontend/vercel.json` geçerlidir).
+3. **Environment Variables** (Production + Preview):
+
+| Değişken | Değer |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://api.alanadiniz.com.tr` (alan adı bağlanana kadar `https://<servis>.onrender.com`) |
+| `APP_NAME` | Marka adınız (yalnızca arka uca ulaşılamazsa kullanılan yedek ad) |
+
+4. **Deploy**. `NEXT_PUBLIC_API_URL` tanımlı değilse üretim derlemesi bilerek hata verir.
+
+Marka adı, sayfa başlığı ve logo çalışma anında `GET /api/v1/config` uç noktasından okunur. Arka uçta `APP_NAME` değiştirdiğinizde ön yüzü yeniden derlemeniz gerekmez (sunucu tarafı başlık saatlik yenilenir).
+
+---
+
+## 4. Alan Adı — .com.tr
+
+1. Alan adını TRABİS'e akredite bir kayıt firmasından alın.
+2. **Vercel → Project → Settings → Domains:** `alanadiniz.com.tr` ve `www.alanadiniz.com.tr` ekleyin.
+3. **Render → Service → Settings → Custom Domains:** `api.alanadiniz.com.tr` ekleyin.
+4. Kayıt firmanızın DNS panelinde:
+
+| Tür | Ad | Değer |
+|---|---|---|
+| A | `@` | `76.76.21.21` (Vercel) |
+| CNAME | `www` | `cname.vercel-dns.com` |
+| CNAME | `api` | `<servis>.onrender.com` |
+
+5. SSL sertifikaları Vercel ve Render tarafından otomatik üretilir (DNS yayılımı birkaç dakika ile birkaç saat sürebilir).
+6. Son olarak Vercel'de `NEXT_PUBLIC_API_URL=https://api.alanadiniz.com.tr` yapıp **Redeploy** edin; Render'da `CORS_ORIGINS` değerinin alan adınızı içerdiğini doğrulayın.
+
+---
+
+## 5. Yayın Sonrası Kontrol Listesi
+
+- [ ] `https://api.alanadiniz.com.tr/api/v1/health` → `"database": "bağlı"`
+- [ ] Ana sayfada üst şerit fiyatları ve başlıktaki marka adı görünüyor
+- [ ] PIN'li yeni hesap açılıyor; çıkış yapıp PIN ile tekrar giriş yapılabiliyor
+- [ ] Alım-satım ve döviz takası çalışıyor; işlem geçmişi Supabase'de kalıcı (servis yeniden başlatılınca kaybolmuyor)
+- [ ] "Canlı Haber & Duygu Analizi" kartı haber listeliyor
+
+## 6. Önemli Notlar
+
+- **Gizli bilgiler:** `DATABASE_URL` ve `SECRET_KEY` yalnızca platform panellerine girilir; depoya eklenmez.
+- **Veri kaynağı lisansları:** Yahoo Finance (yfinance) ve varsayılan Google Haberler RSS yedeği kişisel/ticari olmayan kullanım koşullarına tabidir. Ticari yayında lisanslı bir veri/haber sağlayıcısına geçin; RSS yedeği `NEWS_RSS_TEMPLATE` değişkeniyle değiştirilebilir veya boş bırakılarak kapatılabilir.
+- **Ölçekleme:** Hatalı PIN deneme sınırı süreç belleğinde tutulur; birden fazla örnek (instance) çalıştırırsanız sınır örnek başına uygulanır.

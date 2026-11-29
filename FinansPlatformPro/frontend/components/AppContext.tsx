@@ -1,0 +1,175 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CheckCircle2, Info, XCircle, X } from "lucide-react";
+import { api, errorMessage, FALLBACK_APP_NAME, setAuthToken, type AppConfig, type Portfolio, type User } from "@/lib/api";
+
+type ToastKind = "success" | "error" | "info";
+interface Toast {
+  id: number;
+  kind: ToastKind;
+  text: string;
+}
+
+interface SelectedAsset {
+  symbol: string;
+  name: string;
+}
+
+interface AppState {
+  appName: string;
+  config: AppConfig | null;
+  backendOnline: boolean;
+  user: User | null;
+  portfolio: Portfolio | null;
+  portfolioVersion: number;
+  login: (user: User, token?: string | null) => void;
+  logout: () => void;
+  refreshPortfolio: () => Promise<void>;
+  selected: SelectedAsset;
+  selectAsset: (asset: SelectedAsset) => void;
+  notify: (text: string, kind?: ToastKind) => void;
+}
+
+const Ctx = createContext<AppState | null>(null);
+const USER_KEY = "fc.user_id";
+const TOKEN_KEY = "fc.token";
+
+export function useApp(): AppState {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("useApp yalnızca AppProvider içinde kullanılabilir.");
+  return ctx;
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [backendOnline, setBackendOnline] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [portfolioVersion, setPortfolioVersion] = useState(0);
+  const [selected, setSelected] = useState<SelectedAsset>({ symbol: "THYAO.IS", name: "Türk Hava Yolları" });
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastId = useRef(0);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
+
+  const appName = config?.app_name ?? FALLBACK_APP_NAME;
+
+  useEffect(() => {
+    api<AppConfig>("/api/v1/config")
+      .then((c) => {
+        setConfig(c);
+        setBackendOnline(true);
+      })
+      .catch(() => setBackendOnline(false));
+  }, []);
+
+  useEffect(() => {
+    document.title = `${appName} — Yapay Zekâ Destekli Finans Terminali`;
+  }, [appName]);
+
+  const notify = useCallback((text: string, kind: ToastKind = "info") => {
+    const id = ++toastId.current;
+    setToasts((t) => [...t.slice(-3), { id, kind, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5500);
+  }, []);
+
+  const refreshPortfolio = useCallback(async () => {
+    const current = userRef.current;
+    if (!current) return;
+    try {
+      const p = await api<Portfolio>(`/api/v1/users/${current.id}/portfolio`);
+      setPortfolio(p);
+      setUser(p.user);
+      setPortfolioVersion((v) => v + 1);
+    } catch (err) {
+      notify(errorMessage(err), "error");
+    }
+  }, [notify]);
+
+  const login = useCallback((u: User, token?: string | null) => {
+    setUser(u);
+    userRef.current = u;
+    if (token !== undefined) setAuthToken(token);
+    try {
+      localStorage.setItem(USER_KEY, String(u.id));
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+    } catch {}
+    void refreshPortfolio();
+  }, [refreshPortfolio]);
+
+  const logout = useCallback(() => {
+    setUser(null);
+    setPortfolio(null);
+    setAuthToken(null);
+    try {
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(USER_KEY);
+      setAuthToken(localStorage.getItem(TOKEN_KEY));
+    } catch {}
+    if (!stored) return;
+    api<Portfolio>(`/api/v1/users/${stored}/portfolio`)
+      .then((p) => {
+        setUser(p.user);
+        userRef.current = p.user;
+        setPortfolio(p);
+      })
+      .catch(() => {
+        setAuthToken(null);
+        try {
+          localStorage.removeItem(USER_KEY);
+          localStorage.removeItem(TOKEN_KEY);
+        } catch {}
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const t = setInterval(() => void refreshPortfolio(), 60_000);
+    return () => clearInterval(t);
+  }, [user?.id, refreshPortfolio]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const value = useMemo<AppState>(
+    () => ({
+      appName, config, backendOnline, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
+      selected, selectAsset: setSelected, notify,
+    }),
+    [appName, config, backendOnline, user, portfolio, portfolioVersion, login, logout, refreshPortfolio, selected, notify],
+  );
+
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            role="status"
+            className={`card pointer-events-auto flex items-start gap-3 px-4 py-3 text-sm ${
+              t.kind === "success" ? "border-emerald/50" : t.kind === "error" ? "border-coral/50" : "border-electric/50"
+            }`}
+          >
+            {t.kind === "success" ? (
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald" />
+            ) : t.kind === "error" ? (
+              <XCircle className="mt-0.5 size-4 shrink-0 text-coral" />
+            ) : (
+              <Info className="mt-0.5 size-4 shrink-0 text-electric" />
+            )}
+            <p className="flex-1 leading-snug text-slate-200">{t.text}</p>
+            <button aria-label="Bildirimi kapat" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
+              <X className="size-4 text-slate-500 hover:text-slate-200" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </Ctx.Provider>
+  );
+}

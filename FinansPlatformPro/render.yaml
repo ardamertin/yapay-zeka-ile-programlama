@@ -1,0 +1,30 @@
+# Render Blueprint — FastAPI arka ucu (Dashboard → New → Blueprint → bu depo)
+services:
+  - type: web
+    name: finans-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: APP_NAME            # Marka adı (tek kaynak)
+        sync: false
+      - key: APP_DOMAIN          # ör. alanadiniz.com.tr
+        sync: false
+      - key: DATABASE_URL        # Supabase → Connect → Session pooler bağlantı adresi
+        sync: false
+      - key: CORS_ORIGINS        # ör. https://alanadiniz.com.tr,https://www.alanadiniz.com.tr
+        sync: false
+      - key: CORS_ORIGIN_REGEX   # Vercel önizleme adresleri için
+        value: https://.*\.vercel\.app
+      - key: SECRET_KEY          # PIN oturum belirteçlerini imzalar
+        generateValue: true
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"

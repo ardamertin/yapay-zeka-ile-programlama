@@ -1,0 +1,287 @@
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+/** Arka uca ulaşılamadığında kullanılan yedek marka adı — backend `APP_NAME` varsayılanının aynasıdır. */
+export const FALLBACK_APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "FinansCore";
+
+let authToken: string | null = null;
+
+/** PIN korumalı hesaplarda işlem uç noktaları için oturum belirteci. */
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+type Json = Record<string, unknown> | unknown[];
+
+export async function api<T>(path: string, init?: { method?: string; body?: Json; signal?: AbortSignal }): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: init?.method ?? (init?.body ? "POST" : "GET"),
+      headers: {
+        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: init?.body ? JSON.stringify(init.body) : undefined,
+      signal: init?.signal,
+      cache: "no-store",
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    throw new ApiError("Sunucuya bağlanılamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.", 0);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const errors = (data?.errors as { field: string; message: string }[] | undefined) ?? [];
+    const detail = errors.length ? errors.map((e) => e.message).join(" ") : data?.detail;
+    throw new ApiError(typeof detail === "string" ? detail : "İstek işlenemedi. Lütfen tekrar deneyin.", res.status);
+  }
+  return data as T;
+}
+
+export const errorMessage = (err: unknown) =>
+  err instanceof Error ? err.message : "Beklenmeyen bir hata oluştu.";
+
+// ------------------------------------------------------------------ sözleşme tipleri
+export type Currency = "TRY" | "USD" | string;
+export type RiskProfile = "dusuk" | "orta" | "yuksek";
+
+export interface AppConfig {
+  app_name: string;
+  app_domain: string;
+  version: string;
+  initial_balances: { TRY: number; USD: number };
+  fx_spread: number;
+  risk_profiles: Record<RiskProfile, string>;
+}
+
+export interface Quote {
+  symbol: string;
+  name: string;
+  category?: string;
+  currency?: Currency;
+  price?: number;
+  previous_close?: number;
+  change?: number;
+  change_pct?: number;
+  updated_at?: string;
+  error?: string;
+}
+
+export type Catalog = Record<string, { label: string; assets: { symbol: string; name: string }[] }>;
+export type Overview = Record<string, { label: string; quotes: Quote[] }>;
+
+export interface SearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+  source: string;
+}
+
+export interface Candle {
+  time: string | number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+export interface LinePoint {
+  time: string | number;
+  value: number;
+}
+
+export interface ChartData {
+  symbol: string;
+  name: string;
+  category: string;
+  currency: Currency;
+  candles: Candle[];
+  volume: (LinePoint & { color: string })[];
+  indicators: Record<"ema9" | "ema21" | "bollinger_upper" | "bollinger_middle" | "bollinger_lower", LinePoint[]>;
+  quote: Quote;
+}
+
+export interface AnomalyMarker {
+  time: string | number;
+  position: "aboveBar" | "belowBar";
+  color: string;
+  shape: "arrowDown" | "arrowUp";
+  text: string;
+}
+export interface Anomalies {
+  anomaly_count: number;
+  observations: number;
+  anomalies: { time: string | number; close: number; return_pct: number; severity: string; reasons: string[] }[];
+  markers: AnomalyMarker[];
+  summary: string;
+}
+
+export interface Explain {
+  symbol: string;
+  name: string;
+  decision: "AL" | "SAT" | "TUT";
+  decision_label: string;
+  confidence_pct: number;
+  composite_score: number;
+  breakdown: { key: string; label: string; weight_pct: number; score: number; impact: string; explanation: string }[];
+  summary: string;
+  disclaimer: string;
+  sentiment?: { score: number; label: SentimentLabel; article_count: number };
+}
+
+export type SentimentLabel = "Olumlu" | "Nötr" | "Olumsuz";
+export interface NewsArticle {
+  title: string;
+  summary: string;
+  publisher: string | null;
+  url: string | null;
+  published_at: string | null;
+  source: "yfinance" | "rss";
+  score: number;
+  label: SentimentLabel;
+  language: "tr" | "en";
+  positive_terms: string[];
+  negative_terms: string[];
+}
+export interface Sentiment {
+  symbol: string;
+  name: string;
+  model: string;
+  score: number;
+  label: SentimentLabel;
+  article_count: number;
+  positive_count: number;
+  neutral_count: number;
+  negative_count: number;
+  articles: NewsArticle[];
+  summary_points: string[];
+  summary: string;
+  updated_at: string;
+  disclaimer: string;
+}
+
+export interface Forecast {
+  symbol: string;
+  currency: Currency;
+  last_price: number;
+  horizon_days: number;
+  simulations: number;
+  trend_label: string;
+  expected_price: number;
+  expected_return_pct: number;
+  probability_up_pct: number;
+  risk_cone: { time: string; p5: number; p25: number; p50: number; p75: number; p95: number }[];
+  risk: {
+    var_95_pct: number;
+    cvar_95_pct: number;
+    daily_var_95_pct: number;
+    annual_volatility_pct: number;
+    var_95_amount?: number;
+    cvar_95_amount?: number;
+    investment?: number;
+  };
+  summary: string;
+  disclaimer: string;
+}
+
+export interface Balances {
+  TRY: number;
+  USD: number;
+}
+export interface User {
+  id: number;
+  username: string;
+  display_name: string;
+  balances: Balances;
+  has_pin: boolean;
+  created_at: string | null;
+}
+export interface AuthResponse {
+  message: string;
+  user: User;
+  token: string;
+}
+export interface Holding {
+  symbol: string;
+  currency: Currency;
+  quantity: number;
+  avg_cost: number;
+  price: number;
+  market_value: number;
+  market_value_try: number;
+  unrealized_pnl: number;
+  unrealized_pnl_pct: number;
+  weight_pct: number;
+}
+export interface Portfolio {
+  user: User;
+  fx_rate: number;
+  holdings: Holding[];
+  totals: {
+    cash_try: number;
+    holdings_try: number;
+    equity_try: number;
+    equity_usd: number;
+    initial_equity_try: number;
+    return_pct: number;
+  };
+}
+export interface Transaction {
+  id: number;
+  kind: string;
+  kind_label: string;
+  symbol: string | null;
+  currency: Currency;
+  quantity: number | null;
+  price: number | null;
+  amount: number;
+  fx_rate: number | null;
+  realized_pnl: number | null;
+  note: string | null;
+  created_at: string | null;
+}
+export interface Ranking {
+  rank: number;
+  title: string;
+  user_id: number;
+  username: string;
+  display_name: string;
+  equity_try: number;
+  return_pct: number;
+  holding_count: number;
+}
+export interface Optimization {
+  risk_profile: RiskProfile;
+  risk_profile_label: string;
+  budget: number;
+  allocations: {
+    symbol: string;
+    weight_pct: number;
+    amount: number;
+    price: number;
+    quantity: number;
+    expected_annual_return_pct: number;
+  }[];
+  metrics: {
+    expected_annual_return_pct: number;
+    annual_volatility_pct: number;
+    sharpe_ratio: number;
+    daily_var_95_pct: number;
+    daily_var_95_amount: number;
+    average_correlation: number;
+  };
+  summary: string;
+  note: string;
+  disclaimer: string;
+}
+export interface MessageResponse {
+  message: string;
+  balances?: Balances;
+}
