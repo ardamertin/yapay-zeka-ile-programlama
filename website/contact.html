@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>İletişim — NordicBrew</title><style>:root{--bg:#0f0c0a;--card:#1c1613;--copper:#d97706;--gold:#fbbf24;--text:#f5ebe0;--muted:#a8998a;--line:#2e251f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;line-height:1.55}
+a{color:inherit;text-decoration:none}
+.container{max-width:1180px;margin:0 auto;padding:0 20px}
+nav{background:var(--card);border-bottom:2px solid var(--copper);position:sticky;top:0;z-index:10}
+nav .container{display:flex;align-items:center;justify-content:space-between;height:64px}
+.logo{font-size:1.4rem;font-weight:800;color:var(--gold);letter-spacing:.5px}
+.logo span{color:var(--copper)}
+.nav-links{display:flex;gap:26px;align-items:center}
+.nav-links a:hover{color:var(--gold)}
+.cart{background:var(--copper);color:#fff;padding:7px 14px;border-radius:999px;font-weight:600}
+.cart span{background:var(--bg);color:var(--gold);border-radius:999px;padding:1px 9px;margin-left:6px}
+.btn{display:inline-block;border:none;cursor:pointer;border-radius:8px;padding:10px 16px;font-weight:600;font-size:.95rem;transition:.15s}
+.btn-primary{background:linear-gradient(135deg,var(--copper),var(--gold));color:#1a0f05}
+.btn-primary:hover{filter:brightness(1.1);transform:translateY(-1px)}
+.btn-ghost{background:transparent;border:1px solid var(--copper);color:var(--gold)}
+.btn-ghost:hover{background:var(--copper);color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.hero{background:radial-gradient(circle at 20% 20%,#3a2410,var(--bg) 70%);padding:70px 0;text-align:center;border-bottom:1px solid var(--line)}
+.hero h1{font-size:2.6rem;color:var(--gold)}
+.hero p{color:var(--muted);max-width:620px;margin:14px auto 22px}
+.toolbar{padding:28px 0 10px}
+.search{width:100%;padding:13px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:1rem}
+.search:focus,input:focus,textarea:focus{outline:2px solid var(--copper)}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.chip{background:var(--card);border:1px solid var(--line);color:var(--text);padding:8px 16px;border-radius:999px;cursor:pointer}
+.chip.active,.chip:hover{background:var(--copper);border-color:var(--copper);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:22px;padding:20px 0 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;display:flex;flex-direction:column;transition:.2s}
+.card:hover{border-color:var(--copper);transform:translateY(-3px)}
+.card img{width:100%;aspect-ratio:3/2;object-fit:cover}
+.card .body{padding:14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.cat{color:var(--copper);font-size:.8rem;text-transform:uppercase;letter-spacing:.6px}
+.name{font-weight:700}
+.price{color:var(--gold);font-size:1.2rem;font-weight:800}
+.old{color:var(--muted);text-decoration:line-through;font-size:.9rem;margin-left:8px;font-weight:400}
+.actions{display:flex;gap:8px;margin-top:auto;padding-top:10px}
+.actions .btn{flex:1;text-align:center}
+.badge{position:absolute;top:10px;padding:4px 10px;border-radius:6px;font-size:.78rem;font-weight:700}
+.badge.disc{left:10px;background:var(--copper);color:#fff}
+.badge.stock{right:10px;background:#7f1d1d;color:#fecaca}
+.empty{text-align:center;color:var(--muted);padding:50px 0;grid-column:1/-1}
+.toast{position:fixed;bottom:24px;right:24px;background:var(--gold);color:#1a0f05;padding:12px 18px;border-radius:10px;font-weight:700;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+footer{border-top:1px solid var(--line);padding:26px 0;text-align:center;color:var(--muted);font-size:.9rem}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:40px;padding:50px 0}
+.detail img{width:100%;border-radius:16px;border:1px solid var(--line)}
+.detail h1{color:var(--gold);margin:6px 0 10px}
+.detail ul{margin:14px 0 20px 22px;color:var(--muted)}
+.detail ul li{margin:4px 0}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--copper);border-radius:10px;overflow:hidden;margin-right:12px}
+.qty button{background:var(--card);color:var(--gold);border:none;width:40px;height:42px;font-size:1.2rem;cursor:pointer}
+.qty button:disabled{opacity:.35;cursor:not-allowed}
+.qty span{min-width:46px;text-align:center;font-weight:700}
+.notfound{text-align:center;padding:100px 0}
+.notfound h2{color:var(--gold);margin-bottom:12px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;padding:40px 0 10px}
+.info{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--copper);border-radius:12px;padding:20px}
+.info h3{color:var(--gold);margin-bottom:6px}
+.info p{color:var(--muted)}
+h2.sec{color:var(--gold);margin:36px 0 16px}
+.acc-item{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden}
+.acc-q{width:100%;text-align:left;background:none;border:none;color:var(--text);padding:15px 18px;font-size:1rem;font-weight:600;cursor:pointer;display:flex;justify-content:space-between}
+.acc-q::after{content:'+';color:var(--copper);font-size:1.3rem}
+.acc-item.open .acc-q::after{content:'\2212'}
+.acc-a{max-height:0;overflow:hidden;color:var(--muted);padding:0 18px;transition:max-height .3s,padding .3s}
+.acc-item.open .acc-a{max-height:200px;padding:0 18px 16px}
+form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:60px}
+.field{margin-bottom:16px}
+label{display:block;margin-bottom:6px;font-weight:600}
+input,textarea{width:100%;padding:11px 13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);font:inherit}
+textarea{min-height:130px;resize:vertical}
+.err{color:#fca5a5;font-size:.85rem;min-height:1.1em;margin-top:4px}
+.invalid{border-color:#ef4444}
+.success{background:#14532d;color:#bbf7d0;padding:14px;border-radius:10px;margin-bottom:16px;display:none}
+@media(max-width:760px){.detail{grid-template-columns:1fr}.hero h1{font-size:2rem}.nav-links{gap:14px}}</style></head><body>
+<nav><div class="container">
+  <a href="index.html" class="logo">Nordic<span>Brew</span></a>
+  <div class="nav-links">
+    <a href="index.html">Anasayfa</a>
+    <a href="contact.html">İletişim</a>
+    <a href="index.html" class="cart">🛒 Sepet<span id="sepet-sayac">0</span></a>
+  </div></div></nav>
+<main class="container">
+<div class="info-grid">
+ <div class="info"><h3>🚚 Kargo Bilgisi</h3><p>Siparişler 24 saat içinde kargolanır. 1.500 ₺ üzeri alışverişlerde kargo ücretsizdir. Çekirdek kahveler kavurma tarihiyle taze gönderilir.</p></div>
+ <div class="info"><h3>🛡️ Garanti</h3><p>Espresso makineleri ve öğütücülerde 2 yıl yetkili servis garantisi. Aksesuarlarda 14 gün koşulsuz iade.</p></div>
+ <div class="info"><h3>☎️ Destek</h3><p>Hafta içi 09:00–18:00 arası destek@nordicbrew.example adresinden bize ulaşın.</p></div>
+</div>
+<h2 class="sec">Sıkça Sorulan Sorular</h2>
+<div id="sss">
+ <div class="acc-item"><button class="acc-q">Kahve çekirdekleri ne zaman kavruluyor?</button><div class="acc-a">Her sipariş, kargolanmadan en fazla 3 gün önce kavrulmuş çekirdeklerle hazırlanır.</div></div>
+ <div class="acc-item"><button class="acc-q">Espresso makinesi için kurulum desteği var mı?</button><div class="acc-a">Evet, ilk kurulum ve temizlik rehberi video bağlantısıyla birlikte gönderilir; ayrıca telefonla destek veriyoruz.</div></div>
+ <div class="acc-item"><button class="acc-q">İade ve değişim koşulları nelerdir?</button><div class="acc-a">Açılmamış ekipmanlar 14 gün içinde iade edilebilir. Açılmış kahve paketleri hijyen nedeniyle iade alınmaz.</div></div>
+ <div class="acc-item"><button class="acc-q">Hangi öğütme kalınlığını seçmeliyim?</button><div class="acc-a">Espresso için ince, V60 ve Chemex için orta, French press için kalın öğütme önerilir.</div></div>
+ <div class="acc-item"><button class="acc-q">Toptan veya kafe siparişi verebilir miyim?</button><div class="acc-a">Kafe ve ofisler için özel fiyat sunuyoruz. İletişim formundan bize yazmanız yeterli.</div></div>
+</div>
+<h2 class="sec">Bize Yazın</h2>
+<form id="form" novalidate>
+ <div class="success" id="basari">Teşekkürler! Mesajınız bize ulaştı, en kısa sürede dönüş yapacağız.</div>
+ <div class="field"><label for="ad">Ad Soyad</label><input id="ad" name="ad" type="text"><div class="err" data-for="ad"></div></div>
+ <div class="field"><label for="eposta">E-posta</label><input id="eposta" name="eposta" type="email"><div class="err" data-for="eposta"></div></div>
+ <div class="field"><label for="konu">Konu</label><input id="konu" name="konu" type="text"><div class="err" data-for="konu"></div></div>
+ <div class="field"><label for="mesaj">Mesaj</label><textarea id="mesaj" name="mesaj"></textarea><div class="err" data-for="mesaj"></div></div>
+ <button type="submit" class="btn btn-primary">Gönder</button>
+</form></main>
+<footer><div class="container">© 2026 NordicBrew — Nitelikli kahve, profesyonel ekipman.</div></footer><div class="toast" id="toast"></div>
+<script>
+const CART_KEY='nordicbrew_cart';
+function getCart(){try{return JSON.parse(localStorage.getItem(CART_KEY))||[]}catch(e){return[]}}
+function saveCart(c){try{localStorage.setItem(CART_KEY,JSON.stringify(c))}catch(e){}updateBadge()}
+function updateBadge(){const n=getCart().reduce((s,i)=>s+i.qty,0);const el=document.getElementById('sepet-sayac');if(el)el.textContent=n}
+function toast(msg){const t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
+function addToCart(p,qty){
+  qty=qty||1;const cart=getCart();const it=cart.find(i=>i.id===p.id);const cur=it?it.qty:0;
+  if(cur+qty>p.stock){toast('Stok sınırı: en fazla '+p.stock+' adet');return false}
+  if(it)it.qty+=qty;else cart.push({id:p.id,qty:qty});
+  saveCart(cart);toast(p.name+' sepete eklendi');return true}
+const fmt=n=>new Intl.NumberFormat('tr-TR').format(n)+' ₺';
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+updateBadge();
+document.querySelectorAll('.acc-q').forEach(b=>b.addEventListener('click',()=>{
+  const item=b.parentElement,was=item.classList.contains('open');
+  document.querySelectorAll('.acc-item').forEach(i=>i.classList.remove('open'));
+  if(!was)item.classList.add('open')}));
+const rules={
+  ad:v=>v.trim().length>=3?'':'Ad soyad en az 3 karakter olmalı.',
+  eposta:v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim())?'':'Geçerli bir e-posta adresi girin.',
+  konu:v=>v.trim().length>=3?'':'Konu en az 3 karakter olmalı.',
+  mesaj:v=>v.trim().length>=10?'':'Mesaj en az 10 karakter olmalı.'};
+function check(name){
+  const el=document.getElementById(name),msg=rules[name](el.value);
+  document.querySelector('[data-for="'+name+'"]').textContent=msg;el.classList.toggle('invalid',!!msg);return !msg}
+Object.keys(rules).forEach(n=>document.getElementById(n).addEventListener('input',()=>check(n)));
+document.getElementById('form').addEventListener('submit',e=>{
+  e.preventDefault();const ok=Object.keys(rules).map(check).every(Boolean);
+  const s=document.getElementById('basari');
+  if(ok){s.style.display='block';e.target.reset();window.scrollTo({top:s.offsetTop-100,behavior:'smooth'})}else s.style.display='none'});
+</script></body></html>

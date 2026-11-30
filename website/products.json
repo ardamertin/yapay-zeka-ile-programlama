@@ -1,0 +1,803 @@
+[
+  {
+    "id": 1,
+    "name": "NordicBrew Pro Duo E61",
+    "category": "Espresso Makineleri",
+    "price": 42900,
+    "old_price": 47900,
+    "stock": 6,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=NordicBrew+Pro+Duo+E61",
+    "description": "Çift boiler ve E61 grup başlığıyla ev için profesyonel espresso.",
+    "specs": [
+      "Çift boiler",
+      "E61 grup başlığı",
+      "58 mm portafiltre",
+      "Rotary pompa",
+      "Güç: 1700 W"
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Bianca PID Espresso",
+    "category": "Espresso Makineleri",
+    "price": 31500,
+    "old_price": null,
+    "stock": 14,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Bianca+PID+Espresso",
+    "description": "PID sıcaklık kontrolüyle her çekimde tutarlı sonuç.",
+    "specs": [
+      "PID kontrol",
+      "Tek boiler",
+      "9 bar basınç",
+      "2,5 L su haznesi"
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Fjord Yarı Otomatik Espresso",
+    "category": "Espresso Makineleri",
+    "price": 18900,
+    "old_price": 21900,
+    "stock": 22,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Fjord+Yar%C4%B1+Otomatik+Espresso",
+    "description": "Kompakt gövdeli, başlangıç için ideal yarı otomatik makine.",
+    "specs": [
+      "15 bar pompa",
+      "Buhar lansı",
+      "1,8 L hazne",
+      "Paslanmaz gövde"
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Aurora Kompakt Espresso",
+    "category": "Espresso Makineleri",
+    "price": 12900,
+    "old_price": null,
+    "stock": 30,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Aurora+Kompakt+Espresso",
+    "description": "Küçük mutfaklar için dar tasarımlı espresso makinesi.",
+    "specs": [
+      "Genişlik: 20 cm",
+      "Hızlı ısınma: 30 sn",
+      "Sıcak su çıkışı",
+      "1,2 L hazne"
+    ]
+  },
+  {
+    "id": 5,
+    "name": "Viking Lever Espresso",
+    "category": "Espresso Makineleri",
+    "price": 54900,
+    "old_price": 59900,
+    "stock": 3,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Viking+Lever+Espresso",
+    "description": "El yapımı lever mekanizmasıyla tam kontrol sunar.",
+    "specs": [
+      "Manuel lever",
+      "Pirinç grup",
+      "Bakır boiler",
+      "Ceviz kol"
+    ]
+  },
+  {
+    "id": 6,
+    "name": "Lumi Dokunmatik Espresso",
+    "category": "Espresso Makineleri",
+    "price": 24900,
+    "old_price": null,
+    "stock": 9,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Lumi+Dokunmatik+Espresso",
+    "description": "Dokunmatik ekranlı programlanabilir espresso makinesi.",
+    "specs": [
+      "Dokunmatik ekran",
+      "Programlanabilir doz",
+      "PID",
+      "Otomatik ön ıslatma"
+    ]
+  },
+  {
+    "id": 7,
+    "name": "Oslo Tam Otomatik Espresso",
+    "category": "Espresso Makineleri",
+    "price": 36900,
+    "old_price": 39900,
+    "stock": 8,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Oslo+Tam+Otomatik+Espresso",
+    "description": "Öğütücüsü dahili, tek dokunuşla espresso hazırlar.",
+    "specs": [
+      "Dahili konik öğütücü",
+      "Süt köpürtücü",
+      "12 kahve profili",
+      "Temizlik programı"
+    ]
+  },
+  {
+    "id": 8,
+    "name": "Bergen Ev Barista Seti",
+    "category": "Espresso Makineleri",
+    "price": 21900,
+    "old_price": null,
+    "stock": 17,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Bergen+Ev+Barista+Seti",
+    "description": "Makine, tamper ve süt potuyla tam başlangıç seti.",
+    "specs": [
+      "Espresso makinesi",
+      "Tamper 58 mm",
+      "Süt potu 350 ml",
+      "Pro portafiltre"
+    ]
+  },
+  {
+    "id": 9,
+    "name": "Tromsø Çift Pompa Espresso",
+    "category": "Espresso Makineleri",
+    "price": 28900,
+    "old_price": 31900,
+    "stock": 5,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Troms%C3%B8+%C3%87ift+Pompa+Espresso",
+    "description": "Eş zamanlı çekim ve buhar için çift pompa mimarisi.",
+    "specs": [
+      "Çift pompa",
+      "Çift boiler",
+      "Basınç göstergesi",
+      "Soft-touch kontrol"
+    ]
+  },
+  {
+    "id": 10,
+    "name": "Helsinki Taşınabilir Espresso",
+    "category": "Espresso Makineleri",
+    "price": 3290,
+    "old_price": null,
+    "stock": 41,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Helsinki+Ta%C5%9F%C4%B1nabilir+Espresso",
+    "description": "Elde kullanılan, kampta bile espresso çeken mini cihaz.",
+    "specs": [
+      "Elle pompalı",
+      "18 bar",
+      "Ağırlık: 400 g",
+      "Kapsülsüz"
+    ]
+  },
+  {
+    "id": 11,
+    "name": "Etiyopya Yirgacheffe 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 389,
+    "old_price": null,
+    "stock": 40,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Etiyopya+Yirgacheffe+250g",
+    "description": "Çiçeksi ve narenciye notalı, hafif kavrulmuş nitelikli kahve.",
+    "specs": [
+      "Kavurma: Hafif",
+      "İşleme: Yıkanmış",
+      "Notalar: Yasemin, bergamot",
+      "Yükseklik: 1900 m"
+    ]
+  },
+  {
+    "id": 12,
+    "name": "Kolombiya Huila 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 349,
+    "old_price": 389,
+    "stock": 36,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Kolombiya+Huila+250g",
+    "description": "Karamel tatlılığı ve dengeli asiditesiyle günlük favori.",
+    "specs": [
+      "Kavurma: Orta",
+      "İşleme: Yıkanmış",
+      "Notalar: Karamel, elma",
+      "Yükseklik: 1700 m"
+    ]
+  },
+  {
+    "id": 13,
+    "name": "Brezilya Cerrado 1kg",
+    "category": "Nitelikli Çekirdekler",
+    "price": 799,
+    "old_price": null,
+    "stock": 25,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Brezilya+Cerrado+1kg",
+    "description": "Çikolata ve fındık notalı, espresso için ideal tek kökenli.",
+    "specs": [
+      "Kavurma: Orta-koyu",
+      "İşleme: Doğal",
+      "Notalar: Kakao, fındık",
+      "Paket: 1 kg"
+    ]
+  },
+  {
+    "id": 14,
+    "name": "Kenya AA 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 429,
+    "old_price": null,
+    "stock": 7,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Kenya+AA+250g",
+    "description": "Yoğun meyvemsi asidite ve şarap benzeri gövde.",
+    "specs": [
+      "Kavurma: Hafif",
+      "İşleme: Yıkanmış",
+      "Notalar: Siyah frenk üzümü",
+      "Yükseklik: 1800 m"
+    ]
+  },
+  {
+    "id": 15,
+    "name": "Guatemala Antigua 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 369,
+    "old_price": 399,
+    "stock": 28,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Guatemala+Antigua+250g",
+    "description": "Duman ve kakao tonlarıyla dengeli bir fincan.",
+    "specs": [
+      "Kavurma: Orta",
+      "İşleme: Yıkanmış",
+      "Notalar: Bitter çikolata, baharat",
+      "Yükseklik: 1600 m"
+    ]
+  },
+  {
+    "id": 16,
+    "name": "Kosta Rika Tarrazú 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 379,
+    "old_price": null,
+    "stock": 19,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Kosta+Rika+Tarraz%C3%BA+250g",
+    "description": "Temiz, parlak ve bal tatlılığında bir kahve.",
+    "specs": [
+      "Kavurma: Orta-hafif",
+      "İşleme: Honey",
+      "Notalar: Bal, şeftali",
+      "Yükseklik: 1750 m"
+    ]
+  },
+  {
+    "id": 17,
+    "name": "NordicBrew Espresso Blend 1kg",
+    "category": "Nitelikli Çekirdekler",
+    "price": 899,
+    "old_price": 999,
+    "stock": 33,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=NordicBrew+Espresso+Blend+1kg",
+    "description": "Evin imza harmanı: yoğun krema, uzun bitiş.",
+    "specs": [
+      "Harman: %60 Brezilya, %40 Kolombiya",
+      "Kavurma: Koyu",
+      "Notalar: Kakao, karamel",
+      "Paket: 1 kg"
+    ]
+  },
+  {
+    "id": 18,
+    "name": "Sumatra Mandheling 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 359,
+    "old_price": null,
+    "stock": 12,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Sumatra+Mandheling+250g",
+    "description": "Toprak ve baharat notalı, dolgun gövdeli kahve.",
+    "specs": [
+      "Kavurma: Orta-koyu",
+      "İşleme: Wet-hulled",
+      "Notalar: Sedir, tütün",
+      "Yükseklik: 1400 m"
+    ]
+  },
+  {
+    "id": 19,
+    "name": "Ruanda Bourbon 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 409,
+    "old_price": null,
+    "stock": 9,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Ruanda+Bourbon+250g",
+    "description": "Kırmızı meyve ve çay benzeri zarif bir profil.",
+    "specs": [
+      "Kavurma: Hafif",
+      "İşleme: Yıkanmış",
+      "Notalar: Kiraz, siyah çay",
+      "Çeşit: Bourbon"
+    ]
+  },
+  {
+    "id": 20,
+    "name": "Kafeinsiz Kolombiya 250g",
+    "category": "Nitelikli Çekirdekler",
+    "price": 379,
+    "old_price": 419,
+    "stock": 4,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Kafeinsiz+Kolombiya+250g",
+    "description": "Şeker kamışı yöntemiyle kafeini alınmış lezzetli kahve.",
+    "specs": [
+      "Kavurma: Orta",
+      "Kafeinsiz: Sugarcane EA",
+      "Notalar: Kakao, şeker kamışı",
+      "Paket: 250 g"
+    ]
+  },
+  {
+    "id": 21,
+    "name": "Fjord Konik Öğütücü 64mm",
+    "category": "Öğütücüler",
+    "price": 14900,
+    "old_price": 16900,
+    "stock": 11,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Fjord+Konik+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC+64mm",
+    "description": "64 mm konik çelik disklerle homojen öğütme.",
+    "specs": [
+      "64 mm konik disk",
+      "40 kademe",
+      "Hazne: 300 g",
+      "Motor: 250 W"
+    ]
+  },
+  {
+    "id": 22,
+    "name": "Aurora Elektrikli Öğütücü",
+    "category": "Öğütücüler",
+    "price": 7900,
+    "old_price": null,
+    "stock": 24,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Aurora+Elektrikli+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC",
+    "description": "Espresso'dan French press'e geniş aralıklı elektrikli öğütücü.",
+    "specs": [
+      "Konik disk",
+      "30 kademe",
+      "Zamanlayıcı",
+      "Hazne: 250 g"
+    ]
+  },
+  {
+    "id": 23,
+    "name": "Skog Çelik El Değirmeni",
+    "category": "Öğütücüler",
+    "price": 2490,
+    "old_price": null,
+    "stock": 38,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Skog+%C3%87elik+El+De%C4%9Firmeni",
+    "description": "Çelik disk ve CNC gövdeyle seyahat dostu el değirmeni.",
+    "specs": [
+      "Çelik konik disk",
+      "Ayarlanabilir",
+      "Kapasite: 25 g",
+      "Ağırlık: 600 g"
+    ]
+  },
+  {
+    "id": 24,
+    "name": "Viking Düz Disk Öğütücü 83mm",
+    "category": "Öğütücüler",
+    "price": 26900,
+    "old_price": 29900,
+    "stock": 5,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Viking+D%C3%BCz+Disk+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC+83mm",
+    "description": "83 mm düz disklerle yüksek netlikte espresso öğütme.",
+    "specs": [
+      "83 mm düz disk",
+      "Düşük retention",
+      "Motor: 350 W",
+      "Ayarlanabilir doz"
+    ]
+  },
+  {
+    "id": 25,
+    "name": "Oslo Taşınabilir Öğütücü",
+    "category": "Öğütücüler",
+    "price": 3190,
+    "old_price": null,
+    "stock": 27,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Oslo+Ta%C5%9F%C4%B1nabilir+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC",
+    "description": "Şarj edilebilir, USB-C'li taşınabilir öğütücü.",
+    "specs": [
+      "USB-C şarj",
+      "Batarya: 2000 mAh",
+      "Seramik disk",
+      "Ağırlık: 450 g"
+    ]
+  },
+  {
+    "id": 26,
+    "name": "Lumi Hassas Öğütücü 54mm",
+    "category": "Öğütücüler",
+    "price": 11900,
+    "old_price": null,
+    "stock": 15,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Lumi+Hassas+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC+54mm",
+    "description": "Tek doz kullanım için tasarlanmış hassas öğütücü.",
+    "specs": [
+      "54 mm disk",
+      "Tek doz",
+      "Sessiz motor",
+      "Anti-statik"
+    ]
+  },
+  {
+    "id": 27,
+    "name": "Bergen Tek Doz Öğütücü",
+    "category": "Öğütücüler",
+    "price": 9400,
+    "old_price": 10500,
+    "stock": 18,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Bergen+Tek+Doz+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC",
+    "description": "Her seferinde taze öğütme, sıfıra yakın atık.",
+    "specs": [
+      "Tek doz",
+      "Üfleme aparatı",
+      "Alüminyum gövde",
+      "Sınırsız kademe"
+    ]
+  },
+  {
+    "id": 28,
+    "name": "Tromsø Seramik Öğütücü",
+    "category": "Öğütücüler",
+    "price": 1290,
+    "old_price": null,
+    "stock": 45,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Troms%C3%B8+Seramik+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC",
+    "description": "Uygun fiyatlı, seramik diskli manuel öğütücü.",
+    "specs": [
+      "Seramik disk",
+      "18 kademe",
+      "Kapasite: 30 g",
+      "Cam hazne"
+    ]
+  },
+  {
+    "id": 29,
+    "name": "Helsinki Pro Öğütücü 75mm",
+    "category": "Öğütücüler",
+    "price": 21900,
+    "old_price": 23900,
+    "stock": 8,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Helsinki+Pro+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC+75mm",
+    "description": "Profesyonel kullanıma uygun 75 mm düz disk öğütücü.",
+    "specs": [
+      "75 mm disk",
+      "Doz kontrolü",
+      "Motor: 400 W",
+      "Dijital ekran"
+    ]
+  },
+  {
+    "id": 30,
+    "name": "Nord Mini El Öğütücü",
+    "category": "Öğütücüler",
+    "price": 1690,
+    "old_price": null,
+    "stock": 6,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Nord+Mini+El+%C3%96%C4%9F%C3%BCt%C3%BCc%C3%BC",
+    "description": "Cebe sığan mini el öğütücü, AeroPress uyumlu.",
+    "specs": [
+      "Çelik disk",
+      "Kapasite: 15 g",
+      "Ağırlık: 320 g",
+      "AeroPress uyumlu"
+    ]
+  },
+  {
+    "id": 31,
+    "name": "V60 02 Seramik Dripper",
+    "category": "Demleme Ekipmanları",
+    "price": 690,
+    "old_price": null,
+    "stock": 42,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=V60+02+Seramik+Dripper",
+    "description": "Spiral kanallı seramik dripper ile berrak fincan.",
+    "specs": [
+      "Boyut: 02",
+      "Seramik",
+      "1-4 fincan",
+      "Spiral kanal"
+    ]
+  },
+  {
+    "id": 32,
+    "name": "Chemex 6 Fincan",
+    "category": "Demleme Ekipmanları",
+    "price": 2290,
+    "old_price": 2590,
+    "stock": 13,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Chemex+6+Fincan",
+    "description": "Ikonik cam gövde ve ahşap yaka ile temiz demleme.",
+    "specs": [
+      "Kapasite: 900 ml",
+      "Borosilikat cam",
+      "Ahşap yaka",
+      "6 fincan"
+    ]
+  },
+  {
+    "id": 33,
+    "name": "AeroPress Orijinal",
+    "category": "Demleme Ekipmanları",
+    "price": 1590,
+    "old_price": null,
+    "stock": 31,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=AeroPress+Orijinal",
+    "description": "Hızlı, pratik ve çok yönlü basınçlı demleme.",
+    "specs": [
+      "Kapasite: 250 ml",
+      "BPA içermez",
+      "Süre: 1-2 dk",
+      "Filtre dahil"
+    ]
+  },
+  {
+    "id": 34,
+    "name": "V60 Filtre Kağıdı 100'lü",
+    "category": "Demleme Ekipmanları",
+    "price": 190,
+    "old_price": null,
+    "stock": 60,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=V60+Filtre+Ka%C4%9F%C4%B1d%C4%B1+100%27l%C3%BC",
+    "description": "V60 02 uyumlu beyazlatılmamış filtre kağıdı.",
+    "specs": [
+      "100 adet",
+      "Boyut: 02",
+      "Beyazlatılmamış",
+      "Düşük kağıt tadı"
+    ]
+  },
+  {
+    "id": 35,
+    "name": "Chemex Filtre Kağıdı 100'lü",
+    "category": "Demleme Ekipmanları",
+    "price": 310,
+    "old_price": 350,
+    "stock": 29,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Chemex+Filtre+Ka%C4%9F%C4%B1d%C4%B1+100%27l%C3%BC",
+    "description": "Kalın yapılı Chemex filtreleriyle ekstra temiz fincan.",
+    "specs": [
+      "100 adet",
+      "Kare kesim",
+      "Kalın lif",
+      "Uyum: 6-10 fincan"
+    ]
+  },
+  {
+    "id": 36,
+    "name": "French Press 1L",
+    "category": "Demleme Ekipmanları",
+    "price": 890,
+    "old_price": null,
+    "stock": 26,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=French+Press+1L",
+    "description": "Çift duvarlı paslanmaz gövde ile sıcak kalan French press.",
+    "specs": [
+      "Kapasite: 1 L",
+      "Çift duvar",
+      "Paslanmaz çelik",
+      "Ince filtre"
+    ]
+  },
+  {
+    "id": 37,
+    "name": "Moka Pot 6 Fincan",
+    "category": "Demleme Ekipmanları",
+    "price": 790,
+    "old_price": 890,
+    "stock": 20,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Moka+Pot+6+Fincan",
+    "description": "Klasik İtalyan moka pot, ocakta yoğun kahve.",
+    "specs": [
+      "6 fincan",
+      "Alüminyum",
+      "Ocak uyumlu",
+      "Güvenlik valfi"
+    ]
+  },
+  {
+    "id": 38,
+    "name": "Cam Demlik Sunucu 600ml",
+    "category": "Demleme Ekipmanları",
+    "price": 590,
+    "old_price": null,
+    "stock": 5,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Cam+Demlik+Sunucu+600ml",
+    "description": "Chemex ve V60 altına uygun şeffaf cam sunucu.",
+    "specs": [
+      "Kapasite: 600 ml",
+      "Borosilikat",
+      "Ölçek çizgili",
+      "Isıya dayanıklı"
+    ]
+  },
+  {
+    "id": 39,
+    "name": "AeroPress Go Seyahat",
+    "category": "Demleme Ekipmanları",
+    "price": 1890,
+    "old_price": null,
+    "stock": 16,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=AeroPress+Go+Seyahat",
+    "description": "Kendi kupasıyla gelen seyahat versiyonu.",
+    "specs": [
+      "Dahili kupa",
+      "Ağırlık: 350 g",
+      "Kapasite: 237 ml",
+      "Filtre dahil"
+    ]
+  },
+  {
+    "id": 40,
+    "name": "Cold Brew Karaf 1L",
+    "category": "Demleme Ekipmanları",
+    "price": 1190,
+    "old_price": 1390,
+    "stock": 10,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Cold+Brew+Karaf+1L",
+    "description": "12 saatte yumuşak içimli soğuk demleme.",
+    "specs": [
+      "Kapasite: 1 L",
+      "Paslanmaz süzgeç",
+      "Cam karaf",
+      "Sızdırmaz kapak"
+    ]
+  },
+  {
+    "id": 41,
+    "name": "Paslanmaz Süt Potu 600ml",
+    "category": "Barista Aksesuarları",
+    "price": 490,
+    "old_price": null,
+    "stock": 35,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Paslanmaz+S%C3%BCt+Potu+600ml",
+    "description": "Latte art için ideal ağız yapısına sahip süt potu.",
+    "specs": [
+      "Kapasite: 600 ml",
+      "304 çelik",
+      "Konik ağız",
+      "Ergonomik sap"
+    ]
+  },
+  {
+    "id": 42,
+    "name": "Hassas Barista Terazisi",
+    "category": "Barista Aksesuarları",
+    "price": 1290,
+    "old_price": 1490,
+    "stock": 14,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Hassas+Barista+Terazisi",
+    "description": "0,1 g hassasiyet ve zamanlayıcılı su geçirmez terazi.",
+    "specs": [
+      "Hassasiyet: 0,1 g",
+      "Zamanlayıcı",
+      "Su geçirmez",
+      "USB-C şarj"
+    ]
+  },
+  {
+    "id": 43,
+    "name": "Dağıtıcı (Distribütör) 58mm",
+    "category": "Barista Aksesuarları",
+    "price": 890,
+    "old_price": null,
+    "stock": 22,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Da%C4%9F%C4%B1t%C4%B1c%C4%B1+%28Distrib%C3%BCt%C3%B6r%29+58mm",
+    "description": "Kahveyi homojen dağıtan ayarlanabilir derinlikli aparat.",
+    "specs": [
+      "58 mm",
+      "Ayarlanabilir derinlik",
+      "Çelik",
+      "3 kanatlı"
+    ]
+  },
+  {
+    "id": 44,
+    "name": "Ceviz Tamper 58mm",
+    "category": "Barista Aksesuarları",
+    "price": 790,
+    "old_price": 890,
+    "stock": 3,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Ceviz+Tamper+58mm",
+    "description": "Ceviz saplı, düz tabanlı hassas tamper.",
+    "specs": [
+      "58 mm",
+      "Çelik taban",
+      "Ceviz sap",
+      "Düz taban"
+    ]
+  },
+  {
+    "id": 45,
+    "name": "Knock Box Siyah",
+    "category": "Barista Aksesuarları",
+    "price": 690,
+    "old_price": null,
+    "stock": 18,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Knock+Box+Siyah",
+    "description": "Kullanılmış kahveyi toplayan darbeye dayanıklı kutu.",
+    "specs": [
+      "Silikon bar",
+      "Ağırlık: 900 g",
+      "Kaymaz taban",
+      "Kolay temizlik"
+    ]
+  },
+  {
+    "id": 46,
+    "name": "Gooseneck Elektrikli Kettle",
+    "category": "Barista Aksesuarları",
+    "price": 2490,
+    "old_price": 2790,
+    "stock": 9,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Gooseneck+Elektrikli+Kettle",
+    "description": "Sıcaklık ayarlı kuğu boyunlu elektrikli ısıtıcı.",
+    "specs": [
+      "Kapasite: 0,9 L",
+      "Sıcaklık: 40-100 °C",
+      "Sıcak tutma",
+      "Paslanmaz çelik"
+    ]
+  },
+  {
+    "id": 47,
+    "name": "Latte Art Kalemi",
+    "category": "Barista Aksesuarları",
+    "price": 150,
+    "old_price": null,
+    "stock": 55,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Latte+Art+Kalemi",
+    "description": "Köpük üzerine detay çizmek için paslanmaz çelik kalem.",
+    "specs": [
+      "Çelik",
+      "İki uç",
+      "Uzunluk: 16 cm",
+      "Kolay temizlik"
+    ]
+  },
+  {
+    "id": 48,
+    "name": "Espresso Fincan Seti 6'lı",
+    "category": "Barista Aksesuarları",
+    "price": 890,
+    "old_price": 990,
+    "stock": 24,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Espresso+Fincan+Seti+6%27l%C4%B1",
+    "description": "Porselen fincan ve tabaklı 6'lı espresso seti.",
+    "specs": [
+      "6 fincan",
+      "Porselen",
+      "Hacim: 80 ml",
+      "Bulaşık makinesi uyumlu"
+    ]
+  },
+  {
+    "id": 49,
+    "name": "Deri Barista Önlüğü",
+    "category": "Barista Aksesuarları",
+    "price": 1190,
+    "old_price": null,
+    "stock": 7,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Deri+Barista+%C3%96nl%C3%BC%C4%9F%C3%BC",
+    "description": "Bakır perçinli, ayarlanabilir deri barista önlüğü.",
+    "specs": [
+      "Gerçek deri",
+      "Bakır perçin",
+      "Ayarlanabilir",
+      "2 cep"
+    ]
+  },
+  {
+    "id": 50,
+    "name": "Kahve Termometresi",
+    "category": "Barista Aksesuarları",
+    "price": 290,
+    "old_price": null,
+    "stock": 48,
+    "image": "https://placehold.co/600x400/1c1613/fbbf24?text=Kahve+Termometresi",
+    "description": "Süt köpürtmede kolay okunabilir analog termometre.",
+    "specs": [
+      "Aralık: 0-100 °C",
+      "Klipsli",
+      "Paslanmaz",
+      "Büyük kadran"
+    ]
+  }
+]
