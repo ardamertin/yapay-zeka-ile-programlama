@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Callable, Literal
 
@@ -14,16 +15,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.config import APP_NAME, settings
-from backend.core.security import create_token, verify_token
+from backend.core.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter, rule
+from backend.core.security import create_token, is_valid_pin, verify_token
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
 from backend.services.market_data import MarketDataError
-from backend.services.portfolio_db import PortfolioError, PortfolioService
+from backend.services.portfolio_db import PIN_REQUIRED, PIN_RULE, PortfolioError, PortfolioService
 
 logger = logging.getLogger(APP_NAME)
 
@@ -44,6 +46,8 @@ async def lifespan(app: FastAPI):
         app.state.portfolio = create_portfolio_service()
     if not os.getenv("SECRET_KEY"):
         logger.warning("SECRET_KEY tanımlı değil; geçici anahtar üretildi. Üretimde sabit bir SECRET_KEY verin.")
+    if "*" in settings.cors_origins:
+        logger.warning("ALLOWED_ORIGINS='*' — tüm kaynaklara izin veriliyor. Üretimde yalnızca ön yüz adresinizi tanımlayın.")
     yield
 
 
@@ -56,12 +60,27 @@ def _bearer(request: Request) -> str | None:
     return header[7:].strip() if header.lower().startswith("bearer ") else None
 
 
+SESSION_INVALID = "Oturumunuzun süresi doldu veya geçersiz. Lütfen PIN kodunuzla yeniden giriş yapın."
+PIN_SETUP_REQUIRED = "Güvenlik gereği işlem yapabilmek için önce hesabınıza 4–6 haneli bir PIN belirlemelisiniz."
+
+
+def require_session(request: Request, user_id: int = Path(...)) -> int:
+    """Geçerli oturum belirteci (giriş veya kayıt sonrası verilen) zorunludur."""
+    if not verify_token(_bearer(request), user_id):
+        raise PortfolioError(SESSION_INVALID, 401)
+    return user_id
+
+
 def authorize_user(request: Request, user_id: int = Path(...),
                    svc: PortfolioService = Depends(get_portfolio_service)) -> int:
-    """PIN korumalı hesaplarda işlem yapmak için geçerli oturum belirteci gerekir; PIN'siz eski hesaplar serbesttir."""
-    if svc.has_pin(user_id) and not verify_token(_bearer(request), user_id):
-        raise PortfolioError("Oturumunuzun süresi doldu veya geçersiz. Lütfen PIN kodunuzla yeniden giriş yapın.", 401)
-    return user_id
+    """Alım-satım, döviz takası ve kopyalama: PIN korumalı hesap + geçerli oturum zorunludur.
+    PIN'siz eski hesaplar önce PIN belirlemelidir."""
+    status = svc.pin_status(user_id)
+    if status is None:  # 'bulunamadı' hatası asıl işlem tarafından üretilir
+        return user_id
+    if not status:
+        raise PortfolioError(PIN_SETUP_REQUIRED, 403)
+    return require_session(request, user_id)
 
 
 _ai_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.ai_cache_ttl)
@@ -85,15 +104,30 @@ app = FastAPI(
     description=f"{APP_NAME} yapay zekâ destekli finans platformu — piyasa verisi, tahmin, risk ve sanal portföy servisleri.",
     lifespan=lifespan,
 )
+USER_PATH = r"^/api/v1/users/\d+"
+RATE_RULES = [
+    rule("kayit", "POST", r"^/api/v1/users/?$", settings.rate_limit_signup),
+    rule("giris", "POST", r"^/api/v1/auth/login/?$", settings.rate_limit_login),
+    rule("islem", "POST", USER_PATH + r"/(buy|sell|fx-swap|copy)/?$", settings.rate_limit_trade),
+    rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
+]
+rate_limiter = SlidingWindowLimiter()
+
+# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → sıkıştırma → uygulama.
+# CORS en dışta olduğundan 429 yanıtları da tarayıcıda okunabilir.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(RateLimitMiddleware, rules=RATE_RULES, limiter=rate_limiter, enabled=settings.rate_limit_enabled)
+app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_domain not in ("", "localhost"))
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_origin_regex=settings.cors_origin_regex,
-    allow_credentials="*" not in settings.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,  # oturum çerez değil Authorization başlığıyla taşınır
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
+    max_age=600,
 )
-app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 # --------------------------------------------------------------------------- Türkçe hata işleyiciler
@@ -131,6 +165,10 @@ def _ctx_value(value: Any) -> str:
 async def validation_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
     errors = []
     for err in exc.errors():
+        if err.get("type") == "value_error" and isinstance((err.get("ctx") or {}).get("error"), ValueError):
+            field = ".".join(str(p) for p in err.get("loc", []) if p not in ("body", "query", "path"))
+            errors.append({"field": field, "message": str(err["ctx"]["error"])})
+            continue
         template = _VALIDATION_MESSAGES.get(err.get("type", ""), "Geçersiz değer.")
         ctx = {k: _ctx_value(v) for k, v in (err.get("ctx") or {}).items()}
         try:
@@ -173,10 +211,23 @@ async def unhandled_handler(_: Request, exc: Exception) -> JSONResponse:
 RiskProfile = Literal["dusuk", "orta", "yuksek"]
 
 
+def _validated_pin(value: str | None, missing_message: str) -> str:
+    if value is None or not str(value).strip():
+        raise ValueError(missing_message)
+    if not is_valid_pin(str(value).strip()):
+        raise ValueError(PIN_RULE)
+    return str(value).strip()
+
+
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     display_name: str | None = Field(default=None, max_length=100)
-    pin: str | None = Field(default=None, max_length=6)
+    pin: str | None = Field(default=None, validate_default=True)  # zorunlu; eksikse Türkçe açıklamalı 422
+
+    @field_validator("pin", mode="before")
+    @classmethod
+    def pin_required(cls, value: Any) -> str:
+        return _validated_pin(value, PIN_REQUIRED)
 
 
 class LoginRequest(BaseModel):
@@ -185,8 +236,13 @@ class LoginRequest(BaseModel):
 
 
 class SetPinRequest(BaseModel):
-    pin: str = Field(min_length=4, max_length=6)
+    pin: str | None = Field(default=None, validate_default=True)
     current_pin: str | None = Field(default=None, max_length=6)
+
+    @field_validator("pin", mode="before")
+    @classmethod
+    def pin_valid(cls, value: Any) -> str:
+        return _validated_pin(value, "Yeni PIN girilmelidir.")
 
 
 class TradeRequest(BaseModel):
@@ -326,10 +382,7 @@ def _safe_sentiment(sym: str) -> dict[str, Any] | None:
         return None
 
 
-@app.get("/api/v1/ai/explain/{symbol}", tags=["Yapay Zekâ"])
-def ai_explain(symbol: str, period: str = "1y", include_sentiment: bool = True) -> dict[str, Any]:
-    sym = market_data.normalize_symbol(symbol)
-
+def _explain(sym: str, period: str = "1y", include_sentiment: bool = True) -> dict[str, Any]:
     def compute() -> dict[str, Any]:
         df = market_data.get_history(sym, period, "1d")
         currency = market_data.resolve_currency(sym, df)
@@ -341,6 +394,47 @@ def ai_explain(symbol: str, period: str = "1y", include_sentiment: bool = True) 
         return {"symbol": sym, "name": market_data.asset_info(sym)["name"], "currency": currency, **result}
 
     return cached_ai(("explain", sym, period, include_sentiment), compute)
+
+
+@app.get("/api/v1/ai/explain/{symbol}", tags=["Yapay Zekâ"])
+def ai_explain(symbol: str, period: str = "1y", include_sentiment: bool = True) -> dict[str, Any]:
+    return _explain(market_data.normalize_symbol(symbol), period, include_sentiment)
+
+
+_radar_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="radar")
+
+
+@app.get("/api/v1/ai/radar", tags=["Yapay Zekâ"])
+def ai_radar(limit: int = Query(default=5, ge=1, le=20)) -> dict[str, Any]:
+    """Tüm katalog varlıklarını tek istekte XAI skoruyla tarar (AI Fırsat Radarı)."""
+    def compute() -> dict[str, Any]:
+        symbols = [a["symbol"] for cat in market_data.list_catalog().values() for a in cat["assets"]]
+
+        def safe(sym: str) -> dict[str, Any] | None:
+            try:
+                return _explain(sym)
+            except (MarketDataError, AIEngineError) as exc:
+                logger.info("Radar taramasında atlandı %s: %s", sym, exc)
+                return None
+
+        rows = []
+        for res in _radar_executor.map(safe, symbols):
+            if res is None:
+                continue
+            lead = max(res["breakdown"], key=lambda b: b["weight_pct"])
+            rows.append({
+                "symbol": res["symbol"], "name": res["name"], "decision": res["decision"],
+                "confidence_pct": res["confidence_pct"], "composite_score": res["composite_score"],
+                "ai_score": round((res["composite_score"] + 1) * 50),
+                "top_factor": {"label": lead["label"], "weight_pct": lead["weight_pct"]},
+            })
+        rows.sort(key=lambda r: (-r["ai_score"], r["symbol"]))
+        return {"scanned": len(symbols), "scored": len(rows), "rankings": rows,
+                "note": "AI Skoru, XAI bileşik skorunun 0–100 ölçeğine dönüştürülmüş hâlidir (50 = nötr).",
+                "disclaimer": ai_engine.DISCLAIMER}
+
+    result = cached_ai(("radar",), compute)
+    return {**result, "rankings": result["rankings"][:limit]}
 
 
 @app.get("/api/v1/ai/sentiment/{symbol}", tags=["Yapay Zekâ"])
@@ -380,21 +474,22 @@ def ai_optimize(body: OptimizeRequest) -> dict[str, Any]:
 # --------------------------------------------------------------------------- portföy
 @app.post("/api/v1/users", tags=["Portföy"], status_code=201)
 def create_user(body: CreateUserRequest, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.create_user(body.username, body.display_name, body.pin or None)
-    message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı."
-    if user["has_pin"]:
-        message += " Hesabınız PIN ile korunuyor."
+    user = svc.create_user(body.username, body.display_name, body.pin)
+    message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı. Hesabınız PIN ile korunuyor."
     return {"message": message, "user": user, "token": create_token(user["id"])}
 
 
 @app.post("/api/v1/auth/login", tags=["Portföy"])
 def login(body: LoginRequest, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     user = svc.authenticate(body.username, body.pin or None)
-    return {"message": f"Hoş geldiniz, {user['display_name']}!", "user": user, "token": create_token(user["id"])}
+    message = f"Hoş geldiniz, {user['display_name']}!"
+    if not user["has_pin"]:
+        message += " Güvenlik gereği işlem yapabilmek için hesabınıza bir PIN belirleyin."
+    return {"message": message, "user": user, "token": create_token(user["id"]), "pin_setup_required": not user["has_pin"]}
 
 
 @app.post("/api/v1/users/{user_id}/pin", tags=["Portföy"])
-def set_pin(body: SetPinRequest, user_id: int = Depends(authorize_user),
+def set_pin(body: SetPinRequest, user_id: int = Depends(require_session),
             svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     user = svc.set_pin(user_id, body.pin, body.current_pin)
     return {"message": "PIN kodunuz kaydedildi. Bundan sonra girişte PIN istenecek.", "user": user, "token": create_token(user_id)}

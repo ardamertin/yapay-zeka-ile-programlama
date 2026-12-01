@@ -18,10 +18,10 @@ services:
         sync: false
       - key: DATABASE_URL        # Supabase → Connect → Session pooler bağlantı adresi
         sync: false
-      - key: CORS_ORIGINS        # ör. https://alanadiniz.com.tr,https://www.alanadiniz.com.tr
+      - key: ALLOWED_ORIGINS     # YALNIZCA bu adresler: ör. https://finans-platform-pro.vercel.app,https://alanadiniz.com.tr
         sync: false
-      - key: CORS_ORIGIN_REGEX   # Vercel önizleme adresleri için
-        value: https://.*\.vercel\.app
+      - key: RATE_LIMIT_ENABLED  # IP bazlı hız sınırı (kayıt 3, giriş 10, işlem 30, AI 40 istek/dk)
+        value: "true"
       - key: SECRET_KEY          # PIN oturum belirteçlerini imzalar
         generateValue: true
       - key: DB_POOL_SIZE

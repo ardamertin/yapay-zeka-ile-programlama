@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from backend.core import security
+from backend.core.rate_limit import SlidingWindowLimiter
 from backend.core.config import normalize_database_url
 from backend.services.portfolio_db import PortfolioError, PortfolioService, engine_options
 
@@ -9,6 +10,14 @@ from backend.services.portfolio_db import PortfolioError, PortfolioService, engi
 @pytest.fixture
 def svc():
     return PortfolioService("sqlite://", lambda s: (100.0, "TRY"), lambda: 34.0)
+
+
+def make_legacy(svc, username: str) -> dict:
+    """PIN zorunluluğundan önce açılmış (pin_hash boş) eski bir hesabı taklit eder."""
+    user = svc.create_user(username, pin="0000")
+    with svc.engine.begin() as conn:
+        conn.execute(text("UPDATE users SET pin_hash = NULL WHERE id = :id"), {"id": user["id"]})
+    return {**user, "has_pin": False}
 
 
 def test_pin_hash_roundtrip():
@@ -29,10 +38,18 @@ def test_token_sign_and_expiry():
     assert not security.verify_token("7.9999999999.sahte", 7, key="k") and not security.verify_token(None, 7)
 
 
-def test_optional_pin_login(svc):
-    legacy = svc.create_user("eski_hesap")
-    assert legacy["has_pin"] is False
-    assert svc.authenticate("ESKI_HESAP")["id"] == legacy["id"]  # PIN'siz hesap geriye dönük uyumlu
+def test_signup_pin_is_mandatory(svc):
+    for pin in (None, "", "123", "1234567", "12a4"):
+        with pytest.raises(PortfolioError, match="PIN") as exc:
+            svc.create_user("zorunlu_pin", pin=pin)
+        assert exc.value.status_code == 422
+    assert svc.list_users() == []
+
+
+def test_pin_login_and_legacy_accounts(svc):
+    legacy = make_legacy(svc, "eski_hesap")
+    assert svc.pin_status(legacy["id"]) is False and svc.pin_status(999) is None
+    assert svc.authenticate("ESKI_HESAP")["has_pin"] is False  # giriş yapıp PIN belirleyebilmesi için
 
     secured = svc.create_user("korumali", pin="2468")
     assert secured["has_pin"] is True and svc.has_pin(secured["id"]) and not svc.has_pin(999)
@@ -58,7 +75,7 @@ def test_pin_lockout_after_failed_attempts(svc):
 
 
 def test_set_pin_for_legacy_and_change(svc):
-    uid = svc.create_user("pinsiz")["id"]
+    uid = make_legacy(svc, "pinsiz")["id"]
     assert svc.set_pin(uid, "9876")["has_pin"] is True
     with pytest.raises(PortfolioError, match="Mevcut PIN hatalı"):
         svc.set_pin(uid, "1234", current_pin="0000")
@@ -87,3 +104,22 @@ def test_database_url_normalization_and_pool_options():
     pg = engine_options("postgresql+psycopg://u:p@h/db")
     assert pg["pool_pre_ping"] is True and pg["pool_size"] >= 1 and pg["connect_args"]["prepare_threshold"] is None
     assert "pool_size" not in engine_options("sqlite:///x.db")
+
+
+def test_sliding_window_limiter():
+    lim = SlidingWindowLimiter()
+    results = [lim.hit("kayit", "1.1.1.1", 3, 60, now=100 + i) for i in range(4)]
+    assert [r[0] for r in results] == [True, True, True, False]
+    assert results[2][1] == 0 and results[3][2] == pytest.approx(57.0)
+    assert lim.hit("kayit", "2.2.2.2", 3, 60, now=104)[0]          # başka IP
+    assert lim.hit("giris", "1.1.1.1", 3, 60, now=104)[0]          # başka kova
+    assert lim.hit("kayit", "1.1.1.1", 3, 60, now=160.5)[0]        # pencere kaydı
+    lim.reset()
+    assert lim.hit("kayit", "1.1.1.1", 3, 60, now=161)[1] == 2
+
+
+def test_limiter_purges_stale_keys():
+    lim = SlidingWindowLimiter(max_keys=10)
+    for i in range(30):
+        lim.hit("ai", f"10.0.0.{i}", 40, 60, now=float(i))
+    assert len(lim._hits) <= 11

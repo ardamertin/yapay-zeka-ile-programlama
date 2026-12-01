@@ -42,7 +42,7 @@ git push -u origin main
 | `APP_NAME` | Marka adınız |
 | `APP_DOMAIN` | `alanadiniz.com.tr` |
 | `DATABASE_URL` | Supabase Session pooler adresi |
-| `CORS_ORIGINS` | `https://alanadiniz.com.tr,https://www.alanadiniz.com.tr` |
+| `ALLOWED_ORIGINS` | `https://finans-platform-pro.vercel.app,https://alanadiniz.com.tr,https://www.alanadiniz.com.tr` (yalnızca bu adresler kabul edilir) |
 | `SECRET_KEY` | Render otomatik üretir (PIN oturumlarını imzalar — **değiştirmeyin**) |
 
 3. Dağıtım bitince `https://<servis>.onrender.com/api/v1/health` adresi şunu döndürmelidir:
@@ -91,7 +91,7 @@ Marka adı, sayfa başlığı ve logo çalışma anında `GET /api/v1/config` u�
 | CNAME | `api` | `<servis>.onrender.com` |
 
 5. SSL sertifikaları Vercel ve Render tarafından otomatik üretilir (DNS yayılımı birkaç dakika ile birkaç saat sürebilir).
-6. Son olarak Vercel'de `NEXT_PUBLIC_API_URL=https://api.alanadiniz.com.tr` yapıp **Redeploy** edin; Render'da `CORS_ORIGINS` değerinin alan adınızı içerdiğini doğrulayın.
+6. Son olarak Vercel'de `NEXT_PUBLIC_API_URL=https://api.alanadiniz.com.tr` yapıp **Redeploy** edin; Render'da `ALLOWED_ORIGINS` değerinin alan adınızı içerdiğini doğrulayın.
 
 ---
 
@@ -107,4 +107,5 @@ Marka adı, sayfa başlığı ve logo çalışma anında `GET /api/v1/config` u�
 
 - **Gizli bilgiler:** `DATABASE_URL` ve `SECRET_KEY` yalnızca platform panellerine girilir; depoya eklenmez.
 - **Veri kaynağı lisansları:** Yahoo Finance (yfinance) ve varsayılan Google Haberler RSS yedeği kişisel/ticari olmayan kullanım koşullarına tabidir. Ticari yayında lisanslı bir veri/haber sağlayıcısına geçin; RSS yedeği `NEWS_RSS_TEMPLATE` değişkeniyle değiştirilebilir veya boş bırakılarak kapatılabilir.
-- **Ölçekleme:** Hatalı PIN deneme sınırı süreç belleğinde tutulur; birden fazla örnek (instance) çalıştırırsanız sınır örnek başına uygulanır.
+- **Güvenlik:** Yeni hesaplarda PIN zorunludur; PIN'siz eski hesaplar ilk girişte PIN belirlemeden işlem yapamaz. IP başına dakikada kayıt 3, giriş 10, işlem 30, yapay zekâ 40 istekle sınırlıdır (aşımda `429`). Sınırlar `RATE_LIMIT_*` değişkenleriyle ayarlanır.
+- **Ölçekleme:** Hatalı PIN deneme sınırı ve IP hız sınırları süreç belleğinde tutulur; birden fazla örnek (instance) çalıştırırsanız sınırlar örnek başına uygulanır (gerekirse Redis tabanlı sınırlayıcıya geçin).

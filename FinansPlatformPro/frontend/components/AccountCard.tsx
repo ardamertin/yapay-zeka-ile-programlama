@@ -9,9 +9,18 @@ import { money } from "@/lib/format";
 const PIN_RE = /^\d{4,6}$/;
 const PIN_RULE = "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır.";
 
-function PinInput({ value, onChange, placeholder, autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean }) {
+function PinInput({ value, onChange, placeholder, autoFocus, required }: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  autoFocus?: boolean;
+  required?: boolean;
+}) {
   return (
     <input
+      required={required}
+      pattern={required ? "\\d{4,6}" : undefined}
+      title={PIN_RULE}
       className="input font-mono tracking-[0.3em] placeholder:font-sans placeholder:tracking-normal"
       type="password"
       inputMode="numeric"
@@ -44,17 +53,17 @@ export function AccountCard() {
       notify("Kullanıcı adı en az 3 karakter olmalıdır.", "error");
       return;
     }
-    if (pin && !PIN_RE.test(pin)) {
-      notify(PIN_RULE, "error");
+    if ((mode === "kayit" || pin) && !PIN_RE.test(pin)) {
+      notify(mode === "kayit" && !pin ? "Hesap oluşturmak için 4–6 haneli bir PIN belirlemelisiniz." : PIN_RULE, "error");
       return;
     }
     setBusy(true);
     try {
       const res =
         mode === "kayit"
-          ? await api<AuthResponse>("/api/v1/users", { body: { username: name, display_name: displayName.trim() || undefined, pin: pin || undefined } })
+          ? await api<AuthResponse>("/api/v1/users", { body: { username: name, display_name: displayName.trim() || undefined, pin } })
           : await api<AuthResponse>("/api/v1/auth/login", { body: { username: name, pin: pin || undefined } });
-      notify(res.message, "success");
+      notify(res.message, res.pin_setup_required ? "info" : "success");
       login(res.user, res.token);
       setUsername("");
       setDisplayName("");
@@ -120,7 +129,8 @@ export function AccountCard() {
           value={pin}
           onChange={setPin}
           autoFocus={pinRequired}
-          placeholder={mode === "kayit" ? "PIN (isteğe bağlı, 4–6 hane)" : pinRequired ? "PIN kodunuz" : "PIN (hesabınız korumalıysa)"}
+          required={mode === "kayit"}
+          placeholder={mode === "kayit" ? "PIN (4–6 haneli rakam)" : "PIN kodunuz"}
         />
         <button className="btn-primary w-full" disabled={busy}>
           {mode === "giris" ? <LogIn className="size-4" /> : <UserPlus className="size-4" />}
@@ -130,7 +140,15 @@ export function AccountCard() {
       {mode === "kayit" && (
         <p className="mt-3 rounded-lg border border-emerald/30 bg-emerald/10 px-3 py-2 text-xs leading-relaxed text-emerald-300">
           Yeni hesabınıza <b>{money(initial.TRY, "TRY", 0)}</b> ve <b>{money(initial.USD, "USD", 0)}</b> sanal başlangıç bakiyesi tanımlanır.
-          PIN belirlerseniz giriş ve tüm işlemler PIN ile korunur.
+        </p>
+      )}
+      {mode === "kayit" && (
+        <p className="mt-2 flex gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-xs leading-relaxed text-blue-200">
+          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Hesabınız zorunlu PIN ile korunur. PIN&apos;iniz <b>PBKDF2-SHA256</b> ile tuzlanıp özetlenerek saklanır; açık hâliyle hiçbir yerde
+            tutulmaz.
+          </span>
         </p>
       )}
     </section>
@@ -139,7 +157,9 @@ export function AccountCard() {
 
 function PinSettings() {
   const { user, login, notify } = useApp();
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  const forced = Boolean(user && !user.has_pin); // PIN'siz eski hesap: işlem yapmadan önce PIN zorunlu
+  const open = opened || forced;
   const [pin, setPin] = useState("");
   const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,17 +202,32 @@ function PinSettings() {
   }
 
   return (
-    <form onSubmit={save} className="mt-3 space-y-2 rounded-lg border border-line bg-night/50 p-3">
-      {user.has_pin && <PinInput value={current} onChange={setCurrent} placeholder="Mevcut PIN" autoFocus />}
-      <PinInput value={pin} onChange={setPin} placeholder="Yeni PIN (4–6 hane)" autoFocus={!user.has_pin} />
+    <form
+      onSubmit={save}
+      className={`mt-3 space-y-2 rounded-lg border p-3 ${forced ? "border-amber-400/50 bg-amber-400/10" : "border-line bg-night/50"}`}
+    >
+      {forced && (
+        <div className="flex gap-2 text-xs leading-relaxed text-amber-200">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+          <p>
+            <b>Güvenlik güncellemesi:</b> Hesabınızda PIN tanımlı değil. Alım-satım, döviz takası ve portföy kopyalama yapabilmek için
+            4–6 haneli bir PIN belirleyin.
+          </p>
+        </div>
+      )}
+      {user.has_pin && <PinInput value={current} onChange={setCurrent} placeholder="Mevcut PIN" autoFocus required />}
+      <PinInput value={pin} onChange={setPin} placeholder="Yeni PIN (4–6 haneli rakam)" autoFocus={!user.has_pin} required />
       <div className="flex gap-2">
         <button className="btn-primary flex-1 py-1.5 text-xs" disabled={busy}>
           {busy ? "Kaydediliyor…" : "PIN Kodunu Kaydet"}
         </button>
-        <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setOpen(false)}>
-          Vazgeç
-        </button>
+        {!forced && (
+          <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setOpen(false)}>
+            Vazgeç
+          </button>
+        )}
       </div>
+      <p className="text-[11px] text-slate-500">PIN&apos;iniz PBKDF2-SHA256 ile özetlenerek saklanır.</p>
     </form>
   );
 }

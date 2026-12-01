@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, LayoutGrid, Radar, RefreshCw } from "lucide-react";
+import { useMemo } from "react";
+import { ArrowUpRight, LayoutGrid, Radar as RadarIcon, RefreshCw } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, DecisionBadge, Disclaimer, ErrorNote, Loading } from "../ui";
-import { api, type Explain, type Overview, type Quote } from "@/lib/api";
+import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
 
@@ -99,72 +99,34 @@ function Legend() {
   );
 }
 
-interface RadarRow extends Explain {
-  ai_score: number;
-}
-
-const POOL_CONCURRENCY = 6;
-
 function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: string }) => void }) {
-  const catalog = useFetch<Record<string, { label: string; assets: { symbol: string; name: string }[] }>>("/api/v1/market/catalog");
-  const [rows, setRows] = useState<RadarRow[]>([]);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [run, setRun] = useState(0);
-
-  useEffect(() => {
-    if (!catalog.data) return;
-    const pool = Object.values(catalog.data).flatMap((c) => c.assets.map((a) => a.symbol));
-    let alive = true;
-    const results: RadarRow[] = [];
-    let cursor = 0;
-    setRows([]);
-    setProgress({ done: 0, total: pool.length });
-    const worker = async () => {
-      while (alive && cursor < pool.length) {
-        const sym = pool[cursor++];
-        try {
-          const e = await api<Explain>(`/api/v1/ai/explain/${encodeURIComponent(sym)}`);
-          results.push({ ...e, ai_score: Math.round((e.composite_score + 1) * 50) });
-        } catch {
-          /* veri alınamayan varlık radar dışında kalır */
-        }
-        if (!alive) return;
-        setProgress((p) => ({ ...p, done: p.done + 1 }));
-        setRows([...results].sort((a, b) => b.ai_score - a.ai_score));
-      }
-    };
-    void Promise.all(Array.from({ length: POOL_CONCURRENCY }, worker));
-    return () => {
-      alive = false;
-    };
-  }, [catalog.data, run]);
-
-  const top = rows.slice(0, 5);
-  const scanning = progress.total > 0 && progress.done < progress.total;
+  // Tüm katalog tek istekte sunucuda taranır (IP başına AI hız sınırına takılmamak için).
+  const { data, error, loading, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
+  const top = data?.rankings ?? [];
 
   return (
     <Card
       title="AI Fırsat Radarı — En İyi 5"
-      icon={<Radar className="size-4 text-electric" />}
+      icon={<RadarIcon className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-400">
-          {progress.total > 0 && (
+          {data && (
             <span>
-              {scanning ? "Taranıyor" : "Taranan"}: {progress.done}/{progress.total} varlık
+              Taranan: {data.scored}/{data.scanned} varlık
             </span>
           )}
-          <button className="btn-ghost px-2 py-1 text-xs" disabled={scanning} onClick={() => setRun((r) => r + 1)}>
-            <RefreshCw className={`size-3.5 ${scanning ? "animate-spin" : ""}`} /> Yeniden tara
+          <button className="btn-ghost px-2 py-1 text-xs" disabled={loading} onClick={reload}>
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Yeniden tara
           </button>
         </div>
       }
     >
-      {catalog.error ? (
-        <ErrorNote text={catalog.error} onRetry={catalog.reload} />
-      ) : top.length === 0 && progress.total > 0 && !scanning ? (
-        <ErrorNote text="Hiçbir varlık için yapay zekâ skoru üretilemedi. Veri sağlayıcısı geçici olarak yanıt vermiyor olabilir." onRetry={() => setRun((r) => r + 1)} />
-      ) : top.length === 0 ? (
+      {loading && !data ? (
         <Loading text="Yapay zekâ tüm varlıkları puanlıyor…" />
+      ) : error && !data ? (
+        <ErrorNote text={error} onRetry={reload} />
+      ) : top.length === 0 ? (
+        <ErrorNote text="Hiçbir varlık için yapay zekâ skoru üretilemedi. Veri sağlayıcısı geçici olarak yanıt vermiyor olabilir." onRetry={reload} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
@@ -180,40 +142,37 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
               </tr>
             </thead>
             <tbody>
-              {top.map((r, i) => {
-                const lead = [...r.breakdown].sort((a, b) => b.weight_pct - a.weight_pct)[0];
-                return (
-                  <tr key={r.symbol} className="border-b border-line/60 last:border-0">
-                    <td className="py-2.5 pr-2 font-mono text-slate-400">#{i + 1}</td>
-                    <td className="py-2.5 pr-2">
-                      <p className="font-mono font-semibold text-white">{r.symbol}</p>
-                      <p className="max-w-[180px] truncate text-xs text-slate-500">{r.name}</p>
-                    </td>
-                    <td className="py-2.5 pr-2">
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-line">
-                          <div className="h-full rounded-full bg-gradient-to-r from-electric to-emerald" style={{ width: `${r.ai_score}%` }} />
-                        </div>
-                        <span className="font-mono font-semibold text-white">{r.ai_score}</span>
+              {top.map((r, i) => (
+                <tr key={r.symbol} className="border-b border-line/60 last:border-0">
+                  <td className="py-2.5 pr-2 font-mono text-slate-400">#{i + 1}</td>
+                  <td className="py-2.5 pr-2">
+                    <p className="font-mono font-semibold text-white">{r.symbol}</p>
+                    <p className="max-w-[180px] truncate text-xs text-slate-500">{r.name}</p>
+                  </td>
+                  <td className="py-2.5 pr-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-line">
+                        <div className="h-full rounded-full bg-gradient-to-r from-electric to-emerald" style={{ width: `${r.ai_score}%` }} />
                       </div>
-                    </td>
-                    <td className="py-2.5 pr-2"><DecisionBadge decision={r.decision} /></td>
-                    <td className="py-2.5 pr-2 font-mono text-slate-300">{pct(r.confidence_pct, 1)}</td>
-                    <td className="py-2.5 pr-2 text-xs text-slate-400">
-                      {lead.label} (%{lead.weight_pct})
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <button className="btn-ghost px-2 py-1 text-xs" onClick={() => onOpen(r)}>
-                        İncele <ArrowUpRight className="size-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                      <span className="font-mono font-semibold text-white">{r.ai_score}</span>
+                    </div>
+                  </td>
+                  <td className="py-2.5 pr-2"><DecisionBadge decision={r.decision} /></td>
+                  <td className="py-2.5 pr-2 font-mono text-slate-300">{pct(r.confidence_pct, 1)}</td>
+                  <td className="py-2.5 pr-2 text-xs text-slate-400">
+                    {r.top_factor.label} (%{r.top_factor.weight_pct})
+                  </td>
+                  <td className="py-2.5 text-right">
+                    <button className="btn-ghost px-2 py-1 text-xs" onClick={() => onOpen(r)}>
+                      İncele <ArrowUpRight className="size-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] text-slate-500">AI Skoru, XAI bileşik skorunun 0–100 ölçeğine dönüştürülmüş hâlidir (50 = nötr).</p>
-          <Disclaimer text={top[0]?.disclaimer} />
+          <p className="mt-2 text-[11px] text-slate-500">{data?.note}</p>
+          <Disclaimer text={data?.disclaimer} />
         </div>
       )}
     </Card>

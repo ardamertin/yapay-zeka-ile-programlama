@@ -207,6 +207,23 @@ export interface AuthResponse {
   message: string;
   user: User;
   token: string;
+  pin_setup_required?: boolean;
+}
+export interface RadarRow {
+  symbol: string;
+  name: string;
+  decision: "AL" | "SAT" | "TUT";
+  confidence_pct: number;
+  composite_score: number;
+  ai_score: number;
+  top_factor: { label: string; weight_pct: number };
+}
+export interface Radar {
+  scanned: number;
+  scored: number;
+  rankings: RadarRow[];
+  note: string;
+  disclaimer: string;
 }
 export interface Holding {
   symbol: string;

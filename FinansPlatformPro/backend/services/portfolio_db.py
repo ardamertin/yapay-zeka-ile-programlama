@@ -109,6 +109,7 @@ KIND_LABELS = {"ALIS": "Alış", "SATIS": "Satış", "DOVIZ_TAKASI": "Döviz Tak
 
 
 PIN_RULE = "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır."
+PIN_REQUIRED = "Hesap oluşturmak için 4–6 haneli bir PIN belirlemelisiniz."
 
 # Sonradan eklenen sütunlar: eski veritabanlarına başlangıçta otomatik eklenir (geriye dönük uyumluluk)
 _ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)"}}
@@ -200,18 +201,21 @@ class PortfolioService:
 
     # ---------------------------------------------------------------- kullanıcılar
     def create_user(self, username: str, display_name: str | None = None, pin: str | None = None) -> dict[str, Any]:
+        """Yeni hesap açar; güvenlik gereği PIN zorunludur (PBKDF2-SHA256 özeti saklanır)."""
         username = (username or "").strip().lower()
         if not (3 <= len(username) <= 50) or not all(c.isalnum() or c in "._-" for c in username):
             raise PortfolioError("Kullanıcı adı 3-50 karakter olmalı ve yalnızca harf, rakam, nokta, tire veya alt çizgi içermelidir.")
-        if pin and not is_valid_pin(pin):
-            raise PortfolioError(PIN_RULE)
+        if not pin:
+            raise PortfolioError(PIN_REQUIRED, 422)
+        if not is_valid_pin(pin):
+            raise PortfolioError(PIN_RULE, 422)
         with self.SessionLocal.begin() as session:
             user = User(
                 username=username,
                 display_name=(display_name or username).strip()[:100],
                 try_balance=_money(settings.initial_try_balance),
                 usd_balance=_money(settings.initial_usd_balance),
-                pin_hash=hash_pin(pin) if pin else None,
+                pin_hash=hash_pin(pin),
             )
             session.add(user)
             try:
@@ -261,7 +265,7 @@ class PortfolioService:
 
     def set_pin(self, user_id: int, pin: str, current_pin: str | None = None) -> dict[str, Any]:
         if not is_valid_pin(pin):
-            raise PortfolioError(PIN_RULE)
+            raise PortfolioError(PIN_RULE, 422)
         with self.SessionLocal.begin() as session:
             user = self._locked_user(session, user_id)
             if user.pin_hash:
@@ -277,6 +281,12 @@ class PortfolioService:
         with self.SessionLocal() as session:
             user = session.get(User, user_id)
             return bool(user and user.pin_hash)
+
+    def pin_status(self, user_id: int) -> bool | None:
+        """None: kullanıcı yok, False: PIN'siz eski hesap, True: PIN korumalı hesap."""
+        with self.SessionLocal() as session:
+            user = session.get(User, user_id)
+            return None if user is None else bool(user.pin_hash)
 
     def list_users(self) -> list[dict[str, Any]]:
         with self.SessionLocal() as session:

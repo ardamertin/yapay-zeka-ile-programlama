@@ -4,6 +4,7 @@ from backend.services.portfolio_db import PortfolioError, PortfolioService
 
 PRICES = {"THYAO.IS": (300.0, "TRY"), "NVDA": (100.0, "USD"), "BTC-USD": (90000.0, "USD"), "^GDAXI": (19000.0, "EUR")}
 RATE = 34.0
+PIN = "4826"
 
 
 @pytest.fixture
@@ -17,17 +18,17 @@ def svc(prices):
 
 
 def test_new_user_gets_initial_balances(svc):
-    user = svc.create_user("Arda_1", "Arda")
+    user = svc.create_user("Arda_1", "Arda", pin=PIN)
     assert user["username"] == "arda_1"
     assert user["balances"] == {"TRY": 100000.0, "USD": 10000.0}
     with pytest.raises(PortfolioError, match="zaten kullanımda"):
-        svc.create_user("arda_1")
+        svc.create_user("arda_1", pin=PIN)
     with pytest.raises(PortfolioError, match="3-50 karakter"):
-        svc.create_user("a!")
+        svc.create_user("a!", pin=PIN)
 
 
 def test_fx_swap_both_directions(svc):
-    uid = svc.create_user("fx_user")["id"]
+    uid = svc.create_user("fx_user", pin=PIN)["id"]
     r = svc.fx_swap(uid, "TRY", 3400)
     assert r["received"] == 100.0 and r["balances"] == {"TRY": 96600.0, "USD": 10100.0}
     assert "hesabınıza aktarıldı" in r["message"]
@@ -42,13 +43,13 @@ def test_fx_swap_applies_spread(svc, monkeypatch):
     from decimal import Decimal
     from backend.services import portfolio_db
     monkeypatch.setattr(portfolio_db, "settings", dataclasses.replace(portfolio_db.settings, fx_spread=Decimal("0.002")))
-    uid = svc.create_user("spread_user")["id"]
+    uid = svc.create_user("spread_user", pin=PIN)["id"]
     assert svc.fx_swap(uid, "TRY", 3400)["received"] == 99.80
     assert svc.fx_swap(uid, "USD", 100)["received"] == 3393.20
 
 
 def test_fractional_buy_sell_and_avg_cost(svc, prices):
-    uid = svc.create_user("trader")["id"]
+    uid = svc.create_user("trader", pin=PIN)["id"]
     svc.buy(uid, "NVDA", quantity=2.5)
     prices["NVDA"] = (200.0, "USD")
     r = svc.buy(uid, "NVDA", amount=500)  # 2,5 lot
@@ -64,7 +65,7 @@ def test_fractional_buy_sell_and_avg_cost(svc, prices):
 
 
 def test_trade_errors_are_turkish(svc):
-    uid = svc.create_user("err_user")["id"]
+    uid = svc.create_user("err_user", pin=PIN)["id"]
     with pytest.raises(PortfolioError, match="Yetersiz TRY bakiyesi"):
         svc.buy(uid, "THYAO.IS", quantity=10_000)
     with pytest.raises(PortfolioError, match="bulunmuyor"):
@@ -81,7 +82,7 @@ def test_trade_errors_are_turkish(svc):
 
 
 def test_portfolio_valuation(svc, prices):
-    uid = svc.create_user("val")["id"]
+    uid = svc.create_user("val", pin=PIN)["id"]
     svc.buy(uid, "THYAO.IS", quantity=100)
     prices["THYAO.IS"] = (330.0, "TRY")
     p = svc.get_portfolio(uid)
@@ -93,9 +94,9 @@ def test_portfolio_valuation(svc, prices):
 
 
 def test_leaderboard_and_copy_portfolio(svc, prices):
-    leader = svc.create_user("lider", "Lider Yatırımcı")["id"]
-    follower = svc.create_user("takipci")["id"]
-    loser = svc.create_user("kaybeden")["id"]
+    leader = svc.create_user("lider", "Lider Yatırımcı", pin=PIN)["id"]
+    follower = svc.create_user("takipci", pin=PIN)["id"]
+    loser = svc.create_user("kaybeden", pin=PIN)["id"]
     svc.buy(leader, "THYAO.IS", amount=50_000)
     svc.buy(leader, "BTC-USD", amount=5_000)
     svc.buy(loser, "NVDA", amount=5_000)
@@ -120,12 +121,12 @@ def test_leaderboard_and_copy_portfolio(svc, prices):
     with pytest.raises(PortfolioError, match="Kendi portföyünüzü"):
         svc.copy_portfolio(leader, leader)
     with pytest.raises(PortfolioError, match="kopyalanacak varlık"):
-        svc.copy_portfolio(leader, svc.create_user("bos")["id"])
+        svc.copy_portfolio(leader, svc.create_user("bos", pin=PIN)["id"])
 
 
 def test_copy_with_auto_fx_when_wallet_short(svc, prices):
-    leader = svc.create_user("usd_lider")["id"]
-    follower = svc.create_user("usd_takip")["id"]
+    leader = svc.create_user("usd_lider", pin=PIN)["id"]
+    follower = svc.create_user("usd_takip", pin=PIN)["id"]
     svc.fx_swap(leader, "TRY", 100_000)
     svc.buy(leader, "NVDA", amount=12_000)
     r = svc.copy_portfolio(follower, leader)

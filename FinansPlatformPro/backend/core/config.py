@@ -15,8 +15,12 @@ APP_DOMAIN: str = os.getenv("APP_DOMAIN", "finanscore.com.tr")
 DEFAULT_NEWS_RSS = "https://news.google.com/rss/search?q={query}&hl={hl}&gl={gl}&ceid={ceid}"
 
 
-def _csv_env(name: str, default: str) -> list[str]:
-    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+DEV_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+
+
+def _allowed_origins() -> list[str]:
+    raw = os.getenv("ALLOWED_ORIGINS") or os.getenv("CORS_ORIGINS") or DEV_ORIGINS
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
 
 
 def normalize_database_url(url: str) -> str:
@@ -34,8 +38,17 @@ class Settings:
     app_domain: str = APP_DOMAIN
     app_version: str = os.getenv("APP_VERSION", "1.1.0")
     database_url: str = normalize_database_url(os.getenv("DATABASE_URL") or f"sqlite:///{(BASE_DIR / 'finans.db').as_posix()}")
-    cors_origins: list[str] = field(default_factory=lambda: _csv_env("CORS_ORIGINS", "*"))
-    cors_origin_regex: str | None = os.getenv("CORS_ORIGIN_REGEX") or None  # ör. Vercel önizlemeleri: https://.*\.vercel\.app
+    # İzinli ön yüz adresleri: ALLOWED_ORIGINS (eski adı CORS_ORIGINS) tanımlıysa YALNIZCA bu adresler;
+    # tanımlı değilse geliştirme ortamı (localhost:3000).
+    cors_origins: list[str] = field(default_factory=lambda: _allowed_origins())
+    cors_origin_regex: str | None = os.getenv("CORS_ORIGIN_REGEX") or None  # yalnızca açıkça verilirse uygulanır
+
+    # IP bazlı hız sınırları (istek / dakika)
+    rate_limit_enabled: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
+    rate_limit_signup: int = int(os.getenv("RATE_LIMIT_SIGNUP", "3"))
+    rate_limit_login: int = int(os.getenv("RATE_LIMIT_LOGIN", "10"))
+    rate_limit_trade: int = int(os.getenv("RATE_LIMIT_TRADE", "30"))
+    rate_limit_ai: int = int(os.getenv("RATE_LIMIT_AI", "40"))
 
     # Veritabanı bağlantı havuzu (yalnızca PostgreSQL)
     db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
