@@ -1,40 +1,104 @@
-"""PIN özetleme (PBKDF2-SHA256) ve HMAC imzalı oturum belirteçleri — harici bağımlılık gerektirmez."""
+"""Kimlik güvenliği: şifre özeti (PBKDF2-SHA256), güçlü şifre politikası, HMAC imzalı oturum belirteçleri,
+girdi doğrulama, IP özeti ve Google reCAPTCHA v2 doğrulaması."""
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import time
+from typing import Any
 
-from backend.core.config import settings
+from backend.core.config import APP_NAME, settings
 
-PIN_PATTERN = re.compile(r"^\d{4,6}$")
-PBKDF2_ITERATIONS = 240_000
+logger = logging.getLogger(__name__)
+
+# Özetleme iterasyonu (OWASP 2023: PBKDF2-HMAC-SHA256 için ≥ 600.000). Doğrulama, saklanan özetteki sayıyı kullanır;
+# böylece eski (daha düşük iterasyonlu) PIN özetleri de doğrulanabilir.
+PASSWORD_ITERATIONS = settings.password_hash_iterations
 
 
-def is_valid_pin(pin: str | None) -> bool:
-    return bool(pin) and bool(PIN_PATTERN.fullmatch(pin))
-
-
-def hash_pin(pin: str, iterations: int = PBKDF2_ITERATIONS) -> str:
+# --------------------------------------------------------------------------- şifre özeti
+def hash_password(password: str, iterations: int | None = None) -> str:
+    rounds = iterations or PASSWORD_ITERATIONS
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, iterations)
-    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+    return f"pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}"
 
 
-def verify_pin(pin: str, stored: str) -> bool:
+def verify_password(password: str, stored: str) -> bool:
     try:
         algorithm, iterations, salt_hex, digest_hex = stored.split("$")
         if algorithm != "pbkdf2_sha256":
             return False
-        digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), int(iterations))
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations))
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
+# --------------------------------------------------------------------------- güçlü şifre politikası
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
+PASSWORD_RULE = "Şifre en az 8 karakter olmalı; en az 1 büyük harf, 1 küçük harf ve 1 rakam içermelidir."
+PASSWORD_TOO_LONG = "Şifre en fazla 128 karakter olabilir."
+PASSWORD_COMMON = "Bu şifre çok yaygın ve kolay tahmin edilebilir. Lütfen daha özgün bir şifre seçin."
+PASSWORD_HAS_USERNAME = "Şifre kullanıcı adınızı içeremez."
+
+_COMMON_PASSWORDS = {
+    "password1", "password12", "password123", "password1234", "passw0rd", "passw0rd1", "p@ssw0rd", "p@ssword1",
+    "12345678aa", "123456789aa", "aa12345678", "aa123456", "abc12345", "abcd1234", "abcd12345", "qwerty123",
+    "qwerty1234", "qwe12345", "asdf1234", "zxcv1234", "1q2w3e4r", "1q2w3e4r5t", "q1w2e3r4", "welcome1",
+    "welcome123", "admin123", "admin1234", "letmein1", "iloveyou1", "changeme1", "sifre123", "parola123",
+}
+_COMMON_BASE_WORDS = {
+    "password", "pass", "passwd", "parola", "sifre", "şifre", "qwerty", "qwertyuiop", "qwertz", "asdf", "asdfgh",
+    "zxcvbn", "admin", "administrator", "welcome", "letmein", "iloveyou", "changeme", "abc", "abcd", "abcdef",
+    "test", "deneme", "user", "kullanici", "login", "giris", "master", "dragon", "monkey", "football", "sunshine",
+    "princess", "galatasaray", "fenerbahce", "fenerbahçe", "besiktas", "beşiktaş", "trabzonspor", "ataturk",
+    "atatürk", "istanbul", "ankara", "izmir", "turkiye", "türkiye", "merhaba", "sevgilim", "askim", "aşkım",
+    "borsa", "finans", APP_NAME.lower(),
+}
+_LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
+
+
+def _is_digit_sequence(digits: str) -> bool:
+    steps = {(int(b) - int(a)) % 10 for a, b in zip(digits, digits[1:])}
+    return len(digits) >= 4 and steps in ({0}, {1}, {9})
+
+
+def is_common_password(password: str) -> bool:
+    lowered = password.lower()
+    if lowered in _COMMON_PASSWORDS:
+        return True
+    # Baştaki/sondaki rakam ve sembolleri at, leetspeak'i çöz: "Passw0rd123!" → "password"
+    core = re.sub(r"^[\d\W_]+|[\d\W_]+$", "", lowered).translate(_LEET)
+    if re.sub(r"[^a-zçğıöşü]", "", core) in _COMMON_BASE_WORDS:
+        return True
+    # "12345678Aa" türü: harfler önemsiz (≤ 2 farklı), rakamlar ardışık/tekrar
+    letters = re.sub(r"[^a-zçğıöşü]", "", lowered)
+    return len(set(letters)) <= 2 and _is_digit_sequence(re.sub(r"\D", "", password))
+
+
+def password_problem(password: str | None, username: str | None = None) -> str | None:
+    """Şifre politikaya uymuyorsa Türkçe açıklamayı, uyuyorsa None döndürür."""
+    if not password:
+        return PASSWORD_RULE
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return PASSWORD_TOO_LONG
+    if (len(password) < PASSWORD_MIN_LENGTH or not any(c.isupper() for c in password)
+            or not any(c.islower() for c in password) or not any(c.isdigit() for c in password)):
+        return PASSWORD_RULE
+    if username and len(username) >= 3 and username.lower() in password.lower():
+        return PASSWORD_HAS_USERNAME
+    if is_common_password(password):
+        return PASSWORD_COMMON
+    return None
+
+
+# --------------------------------------------------------------------------- oturum belirteci
 def _sign(payload: str, key: str) -> str:
     mac = hmac.new(key.encode(), payload.encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
@@ -46,16 +110,21 @@ def create_token(user_id: int, ttl_hours: int | None = None, key: str | None = N
     return f"{payload}.{_sign(payload, key or settings.secret_key)}"
 
 
-def verify_token(token: str | None, user_id: int, key: str | None = None, now: float | None = None) -> bool:
+def decode_token(token: str | None, key: str | None = None, now: float | None = None) -> int | None:
+    """İmzası ve süresi geçerliyse belirtecin sahibi kullanıcı kimliğini döndürür."""
     if not token:
-        return False
+        return None
     try:
         uid, expires, signature = token.split(".")
-        payload = f"{uid}.{expires}"
-        valid_sig = hmac.compare_digest(signature, _sign(payload, key or settings.secret_key))
-        return valid_sig and int(uid) == user_id and int(expires) > (now or time.time())
+        if not hmac.compare_digest(signature, _sign(f"{uid}.{expires}", key or settings.secret_key)):
+            return None
+        return int(uid) if int(expires) > (now or time.time()) else None
     except ValueError:
-        return False
+        return None
+
+
+def verify_token(token: str | None, user_id: int, key: str | None = None, now: float | None = None) -> bool:
+    return decode_token(token, key, now) == user_id
 
 
 # --------------------------------------------------------------------------- girdi doğrulama
@@ -73,24 +142,6 @@ def is_safe_text(value: str | None) -> bool:
     return not value or not UNSAFE_TEXT.search(value)
 
 
-# --------------------------------------------------------------------------- zayıf PIN engeli
-WEAK_PIN_RULE = ("Bu PIN kolay tahmin edilebilir (ardışık, tekrar eden veya çok yaygın rakamlar). "
-                 "Lütfen daha güçlü bir PIN seçin.")
-_COMMON_PINS = {"1212", "1122", "1313", "2580", "0852", "1004", "2000", "2001", "6969", "1010", "1001",
-                "112233", "121212", "123123", "696969", "159753", "147258", "102030"}
-
-
-def is_weak_pin(pin: str) -> bool:
-    """Tek rakam tekrarı (1111), ardışık (1234, 9876, 7890), kısa desen tekrarı (1212, 123123) veya yaygın PIN."""
-    if pin in _COMMON_PINS:
-        return True
-    digits = [int(c) for c in pin]
-    steps = {(b - a) % 10 for a, b in zip(digits, digits[1:])}
-    if steps in ({0}, {1}, {9}):
-        return True
-    return any(len(pin) % size == 0 and pin == pin[:size] * (len(pin) // size) for size in (1, 2, 3) if size < len(pin))
-
-
 # --------------------------------------------------------------------------- IP özeti (denetim kaydı)
 def hash_ip(ip: str | None, key: str | None = None) -> str | None:
     """IP adresi açık saklanmaz; anahtarlı HMAC-SHA256 özeti (ilk 32 hane) tutulur."""
@@ -99,42 +150,42 @@ def hash_ip(ip: str | None, key: str | None = None) -> str | None:
     return hmac.new((key or settings.secret_key).encode(), f"ip:{ip}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
-# --------------------------------------------------------------------------- insan doğrulama sorusu (bot kalkanı)
-CHALLENGE_TTL_SECONDS = 600
+# --------------------------------------------------------------------------- Google reCAPTCHA v2
+RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
+RECAPTCHA_MISSING = "Lütfen “Ben robot değilim” doğrulamasını tamamlayın."
+RECAPTCHA_FAILED = "Robot doğrulaması başarısız oldu veya süresi doldu. Lütfen doğrulamayı yeniden yapın."
+RECAPTCHA_UNAVAILABLE = "Robot doğrulama hizmetine şu anda ulaşılamıyor. Lütfen biraz sonra tekrar deneyin."
 
 
-class ChallengeError(ValueError):
-    pass
+def recaptcha_enabled() -> bool:
+    return bool(settings.recaptcha_secret_key)
 
 
-def _challenge_mac(nonce: str, exp: int, answer: int, key: str) -> str:
-    return _sign(f"insan-dogrulama:{nonce}:{exp}:{answer}", key)
+def _recaptcha_request(secret: str, token: str, ip: str | None) -> dict[str, Any]:
+    """reCAPTCHA için tek dış çağrı noktası (testlerde monkeypatch edilir)."""
+    import httpx
+
+    data = {"secret": secret, "response": token, **({"remoteip": ip} if ip else {})}
+    resp = httpx.post(RECAPTCHA_VERIFY_URL, data=data, timeout=5.0)
+    resp.raise_for_status()
+    return resp.json()
 
 
-def create_challenge(key: str | None = None, now: float | None = None) -> dict[str, str | int]:
-    """Durumsuz toplama/çıkarma sorusu. Belirteç cevabı açıkça içermez; yalnızca imzalı özetini taşır."""
-    a, b = secrets.randbelow(9) + 1, secrets.randbelow(9) + 1
-    if secrets.randbelow(2) and a != b:
-        a, b = max(a, b), min(a, b)
-        question, answer = f"{a} − {b} kaç eder?", a - b
-    else:
-        question, answer = f"{a} + {b} kaç eder?", a + b
-    nonce = secrets.token_urlsafe(12)
-    exp = int((now or time.time()) + CHALLENGE_TTL_SECONDS)
-    token = f"{nonce}.{exp}.{_challenge_mac(nonce, exp, answer, key or settings.secret_key)}"
-    return {"question": question, "token": token, "expires_in": CHALLENGE_TTL_SECONDS}
-
-
-def verify_challenge(token: str | None, answer: str | int | None, key: str | None = None, now: float | None = None) -> str:
-    """Doğruysa tek kullanımlık nonce'u döndürür; aksi hâlde Türkçe mesajlı ChallengeError yükseltir."""
+def verify_recaptcha(token: str | None, ip: str | None = None) -> str | None:
+    """Doğrulama kapalıysa veya başarılıysa None; aksi hâlde kullanıcıya gösterilecek Türkçe hata mesajı.
+    Google'a ulaşılamazsa güvenli tarafta kalınır (istek reddedilir)."""
+    if not recaptcha_enabled():
+        return None
+    if not token:
+        return RECAPTCHA_MISSING
     try:
-        nonce, exp_text, mac = (token or "").split(".")
-        exp = int(exp_text)
-        value = int(str(answer).strip())
-    except (ValueError, TypeError):
-        raise ChallengeError("Doğrulama sorusunu yanıtlayın (yalnızca sayı girin).") from None
-    if exp < (now or time.time()):
-        raise ChallengeError("Doğrulama sorusunun süresi doldu. Lütfen yeni soruyu yanıtlayın.")
-    if not hmac.compare_digest(mac, _challenge_mac(nonce, exp, value, key or settings.secret_key)):
-        raise ChallengeError("Doğrulama sorusunun cevabı hatalı. Lütfen yeni soruyu yanıtlayın.")
-    return nonce
+        result = _recaptcha_request(settings.recaptcha_secret_key or "", token, ip)
+    except Exception as exc:
+        logger.warning("reCAPTCHA doğrulama isteği başarısız: %s", exc)
+        return RECAPTCHA_UNAVAILABLE
+    if not result.get("success"):
+        return RECAPTCHA_FAILED
+    allowed = settings.recaptcha_allowed_hostnames
+    if allowed and result.get("hostname") not in allowed:
+        return RECAPTCHA_FAILED
+    return None

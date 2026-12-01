@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Activity, BrainCircuit, CandlestickChart, LayoutGrid, PieChart, ShieldAlert, Trophy, Wallet } from "lucide-react";
 import { useApp } from "@/components/AppContext";
+import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
 import { Sidebar } from "@/components/Sidebar";
 import { MarketTerminal } from "@/components/modules/MarketTerminal";
@@ -21,6 +22,14 @@ const MODULES = [
 type ModuleId = (typeof MODULES)[number]["id"];
 
 export default function Home() {
+  const { authReady, user } = useApp();
+  // Tam üyelik duvarı: oturum yoksa platformun hiçbir bileşeni (ve dolayısıyla korumalı API isteği) yüklenmez.
+  if (!authReady) return <AuthSplash />;
+  if (!user) return <AuthGate />;
+  return <Dashboard />;
+}
+
+function Dashboard() {
   const { appName, config, backendOnline } = useApp();
   const [active, setActive] = useState<ModuleId>("terminal");
 

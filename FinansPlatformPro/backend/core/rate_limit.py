@@ -1,4 +1,4 @@
-"""Bağımlılıksız ASGI güvenlik katmanı: IP bazlı kayan pencere hız sınırı, istek gövdesi boyut sınırı, güvenlik başlıkları."""
+"""Bağımlılıksız ASGI güvenlik katmanı: IP bazlı hız sınırı, üyelik duvarı, istek gövdesi boyut sınırı, güvenlik başlıkları."""
 from __future__ import annotations
 
 import json
@@ -145,6 +145,40 @@ class RateLimitMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+AUTH_REQUIRED_MESSAGE = "Bu içeriğe erişmek için giriş yapmanız gerekiyor."
+
+
+class AuthGateMiddleware:
+    """Tam üyelik duvarı: `prefix` altındaki her istek geçerli bir `Authorization: Bearer <token>` taşımalıdır.
+    `public` listesindeki (yöntem, yol deseni) çiftleri ile CORS ön kontrolü (OPTIONS) muaftır."""
+
+    def __init__(self, app: ASGIApp, verify: Callable[[str | None], bool], public: list[tuple[str, str]],
+                 prefix: str = "/api/v1/"):
+        self.app = app
+        self.verify = verify
+        self.prefix = prefix
+        self.public = [(m, re.compile(p)) for m, p in public]
+
+    def _is_public(self, method: str, path: str) -> bool:
+        return any(method == m and pattern.match(path) for m, pattern in self.public)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] == "OPTIONS" or not scope["path"].startswith(self.prefix)                 or self._is_public(scope["method"], scope["path"]):
+            await self.app(scope, receive, send)
+            return
+        token = None
+        for name, value in scope.get("headers", []):
+            if name == b"authorization":
+                raw = value.decode("latin-1")
+                if raw[:7].lower() == "bearer ":
+                    token = raw[7:].strip()
+                break
+        if not self.verify(token):
+            await _send_json(send, 401, {"detail": AUTH_REQUIRED_MESSAGE}, [(b"www-authenticate", b"Bearer")])
+            return
+        await self.app(scope, receive, send)
 
 
 class BodySizeLimitMiddleware:

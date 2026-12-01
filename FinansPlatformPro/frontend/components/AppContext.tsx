@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Info, XCircle, X } from "lucide-react";
-import { api, errorMessage, FALLBACK_APP_NAME, setAuthToken, type AppConfig, type Portfolio, type User } from "@/lib/api";
+import {
+  api, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
+} from "@/lib/api";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -20,6 +22,8 @@ interface AppState {
   appName: string;
   config: AppConfig | null;
   backendOnline: boolean;
+  /** Kayıtlı oturum kontrolü tamamlandı mı? (Üyelik duvarının yanlışlıkla bir an görünmesini önler.) */
+  authReady: boolean;
   user: User | null;
   portfolio: Portfolio | null;
   portfolioVersion: number;
@@ -45,6 +49,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [backendOnline, setBackendOnline] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioVersion, setPortfolioVersion] = useState(0);
   const [selected, setSelected] = useState<SelectedAsset>({ symbol: "THYAO.IS", name: "Türk Hava Yolları" });
@@ -110,11 +115,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let stored: string | null = null;
+    let token: string | null = null;
     try {
       stored = localStorage.getItem(USER_KEY);
-      setAuthToken(localStorage.getItem(TOKEN_KEY));
+      token = localStorage.getItem(TOKEN_KEY);
     } catch {}
-    if (!stored) return;
+    if (!stored || !token) {
+      setAuthReady(true);
+      return;
+    }
+    setAuthToken(token);
     api<Portfolio>(`/api/v1/users/${stored}/portfolio`)
       .then((p) => {
         setUser(p.user);
@@ -127,8 +137,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
           localStorage.removeItem(USER_KEY);
           localStorage.removeItem(TOKEN_KEY);
         } catch {}
-      });
+      })
+      .finally(() => setAuthReady(true));
   }, []);
+
+  // Üyelik duvarı 401 döndürürse (belirtecin süresi dolmuş) oturum kapatılır ve giriş ekranına dönülür.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (!userRef.current) return;
+      logout();
+      notify("Oturumunuzun süresi doldu. Lütfen yeniden giriş yapın.", "info");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [logout, notify]);
 
   useEffect(() => {
     if (!user) return;
@@ -138,10 +159,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      appName, config, backendOnline, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
+      appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
       selected, selectAsset: setSelected, notify,
     }),
-    [appName, config, backendOnline, user, portfolio, portfolioVersion, login, logout, refreshPortfolio, selected, notify],
+    [appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio, selected, notify],
   );
 
   return (

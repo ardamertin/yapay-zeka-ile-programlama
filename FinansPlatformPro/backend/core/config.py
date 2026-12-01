@@ -48,6 +48,13 @@ class Settings:
     max_body_bytes: int = int(os.getenv("MAX_BODY_BYTES", str(64 * 1024)))
     audit_high_value_try: Decimal = Decimal(os.getenv("AUDIT_HIGH_VALUE_TRY", "50000"))
     admin_token: str | None = os.getenv("ADMIN_TOKEN") or None  # tanımlıysa denetim kaydı uç noktası açılır
+    password_hash_iterations: int = int(os.getenv("PASSWORD_HASH_ITERATIONS", "600000"))
+
+    # Google reCAPTCHA v2 — RECAPTCHA_SECRET_KEY boşsa doğrulama kapalıdır (geliştirme/test)
+    recaptcha_secret_key: str | None = os.getenv("RECAPTCHA_SECRET_KEY") or None
+    recaptcha_allowed_hostnames: list[str] = field(default_factory=lambda: [
+        h.strip() for h in os.getenv("RECAPTCHA_ALLOWED_HOSTNAMES", "").split(",") if h.strip()
+    ])
 
     # IP bazlı hız sınırları (istek / dakika)
     rate_limit_enabled: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
@@ -61,12 +68,12 @@ class Settings:
     db_max_overflow: int = int(os.getenv("DB_MAX_OVERFLOW", "5"))
     db_pool_recycle: int = int(os.getenv("DB_POOL_RECYCLE", "300"))
 
-    # Oturum belirteci (PIN korumalı hesaplar). Üretimde SECRET_KEY sabit verilmelidir; aksi hâlde
+    # Oturum belirteci (tüm /api/v1 uç noktaları). Üretimde SECRET_KEY sabit verilmelidir; aksi hâlde
     # her yeniden başlatmada oturumlar geçersizleşir.
     secret_key: str = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)
     token_ttl_hours: int = int(os.getenv("TOKEN_TTL_HOURS", "168"))
-    pin_max_attempts: int = int(os.getenv("PIN_MAX_ATTEMPTS", "5"))
-    pin_lock_minutes: int = int(os.getenv("PIN_LOCK_MINUTES", "5"))
+    login_max_attempts: int = int(os.getenv("LOGIN_MAX_ATTEMPTS") or os.getenv("PIN_MAX_ATTEMPTS") or "5")
+    login_lock_minutes: int = int(os.getenv("LOGIN_LOCK_MINUTES") or os.getenv("PIN_LOCK_MINUTES") or "5")
 
     # Önbellek süreleri (saniye)
     quote_cache_ttl: int = int(os.getenv("QUOTE_CACHE_TTL", "60"))

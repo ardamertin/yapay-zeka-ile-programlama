@@ -4,10 +4,16 @@ export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:80
 export const FALLBACK_APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "FinansCore";
 
 let authToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
 
-/** PIN korumalı hesaplarda işlem uç noktaları için oturum belirteci. */
+/** Tüm /api/v1 uç noktaları (giriş, kayıt, sağlık ve yapılandırma hariç) oturum belirteci ister. */
 export function setAuthToken(token: string | null) {
   authToken = token;
+}
+
+/** Üyelik duvarı 401 döndürdüğünde (belirteç yok/süresi dolmuş) çağrılır — oturum kapatılır. */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler;
 }
 
 export class ApiError extends Error {
@@ -36,6 +42,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: Json
     throw new ApiError("Sunucuya bağlanılamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.", 0);
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && authToken && res.headers.get("www-authenticate")) onUnauthorized?.();
   if (!res.ok) {
     const errors = (data?.errors as { field: string; message: string }[] | undefined) ?? [];
     const detail = errors.length ? errors.map((e) => e.message).join(" ") : data?.detail;
@@ -57,6 +64,7 @@ export interface AppConfig {
   version: string;
   initial_balances: { TRY: number; USD: number };
   fx_spread: number;
+  recaptcha_enabled?: boolean;
   risk_profiles: Record<RiskProfile, string>;
 }
 
@@ -200,19 +208,15 @@ export interface User {
   username: string;
   display_name: string;
   balances: Balances;
-  has_pin: boolean;
+  has_password: boolean;
+  password_upgrade_required: boolean;
   created_at: string | null;
 }
 export interface AuthResponse {
   message: string;
   user: User;
   token: string;
-  pin_setup_required?: boolean;
-}
-export interface Challenge {
-  question: string;
-  token: string;
-  expires_in: number;
+  password_upgrade_required?: boolean;
 }
 export interface RadarRow {
   symbol: string;

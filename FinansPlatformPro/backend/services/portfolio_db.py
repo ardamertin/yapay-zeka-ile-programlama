@@ -19,8 +19,8 @@ from sqlalchemy.pool import StaticPool
 
 from backend.core.config import normalize_database_url, settings
 from backend.core.security import (
-    DISPLAY_NAME_RULE, USERNAME_RULE, WEAK_PIN_RULE, hash_ip, hash_pin, is_safe_text, is_valid_pin, is_valid_username,
-    is_weak_pin, verify_pin,
+    DISPLAY_NAME_RULE, USERNAME_RULE, hash_ip, hash_password, is_safe_text, is_valid_username, password_problem,
+    verify_password,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,7 +85,9 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(100))
     try_balance: Mapped[Decimal] = mapped_column(Numeric(20, 2))
     usd_balance: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    # Sütun adı geriye dönük uyumluluk için korunur: eski kayıtlarda PIN, yenilerinde şifre özeti tutulur.
     pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    credential_kind: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)  # "password" | NULL (eski)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     holdings: Mapped[list["Holding"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -137,7 +139,9 @@ KIND_LABELS = {"ALIS": "Alış", "SATIS": "Satış", "DOVIZ_TAKASI": "Döviz Tak
 
 # Denetim kaydı olay türleri ve görünen etiketleri
 SECURITY_EVENTS = {
-    "PIN_HATALI": "Hatalı PIN denemesi",
+    "SIFRE_HATALI": "Hatalı şifre denemesi",
+    "PIN_HATALI": "Hatalı PIN denemesi (eski kayıt)",
+    "RECAPTCHA_BASARISIZ": "Robot doğrulaması (reCAPTCHA) başarısız",
     "HESAP_KILITLENDI": "Hesap geçici olarak kilitlendi",
     "HIZ_SINIRI_ASILDI": "İstek hız sınırı aşıldı",
     "YUKSEK_TUTARLI_ISLEM": "Yüksek tutarlı işlem",
@@ -145,11 +149,12 @@ SECURITY_EVENTS = {
 }
 
 
-PIN_RULE = "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır."
-PIN_REQUIRED = "Hesap oluşturmak için 4–6 haneli bir PIN belirlemelisiniz."
+PASSWORD_REQUIRED = "Hesap oluşturmak için güçlü bir şifre belirlemelisiniz."
+INVALID_CREDENTIALS = "Kullanıcı adı veya şifre hatalı."
+_DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan kullanıcıda süre farkını azaltır
 
 # Sonradan eklenen sütunlar: eski veritabanlarına başlangıçta otomatik eklenir (geriye dönük uyumluluk)
-_ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)"}}
+_ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)"}}
 
 
 def engine_options(url: str) -> dict[str, Any]:
@@ -241,18 +246,20 @@ class PortfolioService:
 
     @staticmethod
     def _user_dict(user: User) -> dict[str, Any]:
+        has_password = user.credential_kind == "password" and bool(user.pin_hash)
         return {
             "id": user.id,
             "username": user.username,
             "display_name": user.display_name,
             "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
-            "has_pin": bool(user.pin_hash),
+            "has_password": has_password,
+            "password_upgrade_required": not has_password,  # eski PIN'li / kimlik bilgisiz hesaplar
             "created_at": user.created_at.isoformat() if user.created_at else None,
         }
 
     # ---------------------------------------------------------------- kullanıcılar
-    def create_user(self, username: str, display_name: str | None = None, pin: str | None = None) -> dict[str, Any]:
-        """Yeni hesap açar; güvenlik gereği PIN zorunludur (PBKDF2-SHA256 özeti saklanır)."""
+    def create_user(self, username: str, display_name: str | None = None, password: str | None = None) -> dict[str, Any]:
+        """Yeni hesap açar; güçlü şifre zorunludur (PBKDF2-SHA256, yüksek iterasyon)."""
         username = (username or "").strip()
         if not is_valid_username(username):
             raise PortfolioError(USERNAME_RULE, 422)
@@ -260,19 +267,20 @@ class PortfolioService:
         display_name = (display_name or "").strip() or username
         if len(display_name) > 100 or not is_safe_text(display_name):
             raise PortfolioError(DISPLAY_NAME_RULE, 422)
-        if not pin:
-            raise PortfolioError(PIN_REQUIRED, 422)
-        if not is_valid_pin(pin):
-            raise PortfolioError(PIN_RULE, 422)
-        if is_weak_pin(pin):
-            raise PortfolioError(WEAK_PIN_RULE, 422)
+        if not password:
+            raise PortfolioError(PASSWORD_REQUIRED, 422)
+        problem = password_problem(password, username)
+        if problem:
+            raise PortfolioError(problem, 422)
+        password_hash = hash_password(password)
         with self._write_tx() as session:
             user = User(
                 username=username,
                 display_name=display_name,
                 try_balance=_money(settings.initial_try_balance),
                 usd_balance=_money(settings.initial_usd_balance),
-                pin_hash=hash_pin(pin),
+                pin_hash=password_hash,
+                credential_kind="password",
             )
             session.add(user)
             try:
@@ -288,83 +296,82 @@ class PortfolioService:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
             return self._user_dict(user)
 
-    # ---------------------------------------------------------------- kimlik doğrulama (isteğe bağlı PIN)
+    # ---------------------------------------------------------------- kimlik doğrulama
     def _check_lock(self, username: str) -> None:
-        window = settings.pin_lock_minutes * 60
+        window = settings.login_lock_minutes * 60
         with self._login_lock:
             attempts = [t for t in self._failed_logins.get(username, []) if time.time() - t < window]
             self._failed_logins[username] = attempts
-            if len(attempts) >= settings.pin_max_attempts:
+            if len(attempts) >= settings.login_max_attempts:
                 remaining = max(1, int((window - (time.time() - attempts[0])) // 60) + 1)
-                raise PortfolioError(f"Çok sayıda hatalı PIN denemesi yapıldı. Lütfen {remaining} dakika sonra tekrar deneyin.", 429)
+                raise PortfolioError(f"Çok sayıda hatalı giriş denemesi yapıldı. Lütfen {remaining} dakika sonra tekrar deneyin.", 429)
 
     def _record_failure(self, username: str, ip: str | None = None, user_id: int | None = None) -> None:
-        window = settings.pin_lock_minutes * 60
+        window = settings.login_lock_minutes * 60
         with self._login_lock:
             attempts = [t for t in self._failed_logins.get(username, []) if time.time() - t < window] + [time.time()]
             self._failed_logins[username] = attempts
-            locked = len(attempts) == settings.pin_max_attempts
-        self.log_event("PIN_HATALI", ip=ip, user_id=user_id, username=username, detail=f"{len(attempts)}. hatalı deneme")
+            locked = len(attempts) == settings.login_max_attempts
+        self.log_event("SIFRE_HATALI", ip=ip, user_id=user_id, username=username, detail=f"{len(attempts)}. hatalı deneme")
         if locked:
             self.log_event("HESAP_KILITLENDI", ip=ip, user_id=user_id, username=username,
-                           detail=f"{settings.pin_max_attempts} hatalı deneme sonrası {settings.pin_lock_minutes} dk kilit")
+                           detail=f"{settings.login_max_attempts} hatalı deneme sonrası {settings.login_lock_minutes} dk kilit")
 
-    def authenticate(self, username: str, pin: str | None = None, ip: str | None = None) -> dict[str, Any]:
-        """PIN tanımlı hesaplarda PIN doğrular; PIN tanımsız (eski) hesaplar yalnızca kullanıcı adıyla giriş yapar."""
-        username = (username or "").strip().lower()
+    def authenticate(self, username: str, password: str | None = None, ip: str | None = None) -> dict[str, Any]:
+        """Şifre (veya eski hesaplarda PIN) doğrular. Kullanıcı yoksa da aynı genel hata döner (hesap keşfi engellenir).
+        Kimlik bilgisi hiç tanımlanmamış eski hesaplar giriş yapıp hemen şifre belirlemelidir."""
+        username = (username or "").strip().lower()[:50]
         self._check_lock(username)
         with self.SessionLocal() as session:
             user = session.execute(select(User).where(User.username == username)).scalar_one_or_none()
             if user is None:
-                raise PortfolioError("Bu kullanıcı adıyla kayıtlı bir hesap bulunamadı.", 404)
-            if user.pin_hash:
-                if not pin:
-                    raise PortfolioError("Bu hesap PIN ile korunuyor. Lütfen PIN kodunuzu girin.", 401)
-                if not verify_pin(pin, user.pin_hash):
-                    self._record_failure(username, ip, user.id)
-                    raise PortfolioError("PIN hatalı. Lütfen tekrar deneyin.", 401)
+                verify_password(password or "", _DUMMY_HASH)
+                self._record_failure(username, ip)
+                raise PortfolioError(INVALID_CREDENTIALS, 401)
+            if user.pin_hash and not (password and verify_password(password, user.pin_hash)):
+                self._record_failure(username, ip, user.id)
+                raise PortfolioError(INVALID_CREDENTIALS, 401)
             with self._login_lock:
                 self._failed_logins.pop(username, None)
             return self._user_dict(user)
 
-    def set_pin(self, user_id: int, pin: str, current_pin: str | None = None, ip: str | None = None) -> dict[str, Any]:
-        if not is_valid_pin(pin):
-            raise PortfolioError(PIN_RULE, 422)
-        if is_weak_pin(pin):
-            raise PortfolioError(WEAK_PIN_RULE, 422)
-        failed_username: str | None = None
+    def set_password(self, user_id: int, password: str, current_password: str | None = None,
+                     ip: str | None = None) -> dict[str, Any]:
+        """Şifre belirler/değiştirir. Mevcut bir kimlik bilgisi (şifre veya eski PIN) varsa önce o doğrulanır."""
+        with self.SessionLocal() as session:
+            user = session.get(User, user_id)
+            if user is None:
+                raise PortfolioError("Kullanıcı bulunamadı.", 404)
+            username = user.username
+        problem = password_problem(password, username)
+        if problem:
+            raise PortfolioError(problem, 422)
+        new_hash = hash_password(password)
         try:
-            return self._set_pin_tx(user_id, pin, current_pin)
+            return self._set_password_tx(user_id, new_hash, current_password)
         except PortfolioError as exc:
             if exc.status_code == 401:
-                with self.SessionLocal() as session:
-                    user = session.get(User, user_id)
-                    failed_username = user.username if user else None
-                if failed_username:
-                    self._record_failure(failed_username, ip, user_id)
+                self._record_failure(username, ip, user_id)
             raise
 
-    def _set_pin_tx(self, user_id: int, pin: str, current_pin: str | None) -> dict[str, Any]:
+    def _set_password_tx(self, user_id: int, new_hash: str, current_password: str | None) -> dict[str, Any]:
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             if user.pin_hash:
                 self._check_lock(user.username)
-                if not current_pin or not verify_pin(current_pin, user.pin_hash):
-                    raise PortfolioError("Mevcut PIN hatalı.", 401)
-            user.pin_hash = hash_pin(pin)
+                if not current_password or not verify_password(current_password, user.pin_hash):
+                    raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
+            user.pin_hash = new_hash
+            user.credential_kind = "password"
             return self._user_dict(user)
 
-    def has_pin(self, user_id: int) -> bool:
-        """Kullanıcı yoksa False döner; 'bulunamadı' hatası asıl işlem tarafından üretilir."""
+    def credential_status(self, user_id: int) -> str | None:
+        """None: kullanıcı yok, "password": güçlü şifreli hesap, "legacy": eski PIN'li veya kimlik bilgisiz hesap."""
         with self.SessionLocal() as session:
             user = session.get(User, user_id)
-            return bool(user and user.pin_hash)
-
-    def pin_status(self, user_id: int) -> bool | None:
-        """None: kullanıcı yok, False: PIN'siz eski hesap, True: PIN korumalı hesap."""
-        with self.SessionLocal() as session:
-            user = session.get(User, user_id)
-            return None if user is None else bool(user.pin_hash)
+            if user is None:
+                return None
+            return "password" if user.credential_kind == "password" and user.pin_hash else "legacy"
 
     def list_users(self) -> list[dict[str, Any]]:
         with self.SessionLocal() as session:

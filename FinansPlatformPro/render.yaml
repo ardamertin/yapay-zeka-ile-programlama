@@ -24,8 +24,12 @@ services:
         sync: false
       - key: RATE_LIMIT_ENABLED  # IP bazlı hız sınırı (kayıt 3, giriş 10, işlem 30, AI 40 istek/dk)
         value: "true"
-      - key: SECRET_KEY          # PIN oturumları, doğrulama soruları ve IP özetlerini imzalar
+      - key: SECRET_KEY          # oturum belirteçleri ve IP özetlerini imzalar
         generateValue: true
+      - key: RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v2 gizli anahtarı (boşsa doğrulama kapalı)
+        sync: false
+      - key: RECAPTCHA_ALLOWED_HOSTNAMES  # ör. finans-platform-pro.vercel.app,alanadiniz.com.tr
+        sync: false
       - key: ADMIN_TOKEN         # /api/v1/security/logs denetim kaydı için (X-Admin-Token başlığı)
         generateValue: true
       - key: DB_POOL_SIZE

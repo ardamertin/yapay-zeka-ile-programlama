@@ -16,22 +16,23 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.config import APP_NAME, settings
 from backend.core.rate_limit import (
-    BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter, rule,
+    AuthGateMiddleware, BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter,
+    rule,
 )
 from backend.core.security import (
-    CHALLENGE_TTL_SECONDS, DISPLAY_NAME_RULE, USERNAME_RULE, WEAK_PIN_RULE, ChallengeError, create_challenge,
-    create_token, is_safe_text, is_valid_pin, is_valid_username, is_weak_pin, verify_challenge, verify_token,
+    DISPLAY_NAME_RULE, PASSWORD_MAX_LENGTH, USERNAME_RULE, create_token, decode_token, is_safe_text, is_valid_username,
+    password_problem, recaptcha_enabled, verify_recaptcha, verify_token,
 )
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
 from backend.services.market_data import MarketDataError
-from backend.services.portfolio_db import PIN_REQUIRED, PIN_RULE, PortfolioError, PortfolioService
+from backend.services.portfolio_db import PASSWORD_REQUIRED, PortfolioError, PortfolioService
 
 logger = logging.getLogger(APP_NAME)
 
@@ -70,8 +71,8 @@ def _bearer(request: Request) -> str | None:
     return header[7:].strip() if header.lower().startswith("bearer ") else None
 
 
-SESSION_INVALID = "Oturumunuzun süresi doldu veya geçersiz. Lütfen PIN kodunuzla yeniden giriş yapın."
-PIN_SETUP_REQUIRED = "Güvenlik gereği işlem yapabilmek için önce hesabınıza 4–6 haneli bir PIN belirlemelisiniz."
+SESSION_INVALID = "Oturumunuzun süresi doldu veya geçersiz. Lütfen yeniden giriş yapın."
+PASSWORD_SETUP_REQUIRED = "Güvenlik gereği işlem yapabilmek için önce hesabınıza güçlü bir şifre belirlemelisiniz."
 
 
 def require_session(request: Request, user_id: int = Path(...)) -> int:
@@ -83,14 +84,12 @@ def require_session(request: Request, user_id: int = Path(...)) -> int:
 
 def authorize_user(request: Request, user_id: int = Path(...),
                    svc: PortfolioService = Depends(get_portfolio_service)) -> int:
-    """Alım-satım, döviz takası ve kopyalama: PIN korumalı hesap + geçerli oturum zorunludur.
-    PIN'siz eski hesaplar önce PIN belirlemelidir."""
-    status = svc.pin_status(user_id)
-    if status is None:  # 'bulunamadı' hatası asıl işlem tarafından üretilir
-        return user_id
-    if not status:
-        raise PortfolioError(PIN_SETUP_REQUIRED, 403)
-    return require_session(request, user_id)
+    """Alım-satım, döviz takası ve kopyalama: oturum sahibi + güçlü şifreli hesap zorunludur.
+    Eski PIN'li veya kimlik bilgisiz hesaplar önce şifre belirlemelidir."""
+    require_session(request, user_id)
+    if svc.credential_status(user_id) == "legacy":
+        raise PortfolioError(PASSWORD_SETUP_REQUIRED, 403)
+    return user_id
 
 
 _ai_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.ai_cache_ttl)
@@ -134,10 +133,20 @@ def _log_rate_limit(bucket: str, ip: str, path: str) -> None:
         svc.log_event("HIZ_SINIRI_ASILDI", ip=ip, detail=f"{bucket} kovası · {path}")
 
 
-# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → gövde boyutu sınırı → sıkıştırma → uygulama.
-# CORS en dışta olduğundan 429/413 yanıtları da tarayıcıda okunabilir.
+# Üyelik duvarı: yalnızca bu uç noktalar oturumsuz erişilebilir; diğer tüm /api/v1/* istekleri Bearer belirteci ister.
+PUBLIC_ENDPOINTS = [
+    ("POST", r"^/api/v1/auth/login/?$"),
+    ("POST", r"^/api/v1/users/?$"),       # kayıt
+    ("GET", r"^/api/v1/health/?$"),
+    ("GET", r"^/api/v1/config/?$"),       # yalnızca marka adı ve herkese açık ayarlar (giriş ekranı için)
+    ("GET", r"^/api/v1/security/logs/?$"),  # kendi yönetici anahtarıyla korunur
+]
+
+# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → üyelik duvarı → gövde boyutu sınırı →
+# sıkıştırma → uygulama. CORS en dışta olduğundan 401/413/429 yanıtları da tarayıcıda okunabilir.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
+app.add_middleware(AuthGateMiddleware, verify=lambda token: decode_token(token) is not None, public=PUBLIC_ENDPOINTS)
 app.add_middleware(RateLimitMiddleware, rules=RATE_RULES, limiter=rate_limiter, enabled=settings.rate_limit_enabled,
                    on_reject=_log_rate_limit)
 app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_domain not in ("", "localhost"))
@@ -148,7 +157,7 @@ app.add_middleware(
     allow_credentials=False,  # oturum çerez değil Authorization başlığıyla taşınır
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
+    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "WWW-Authenticate"],
     max_age=600,
 )
 
@@ -234,24 +243,21 @@ async def unhandled_handler(_: Request, exc: Exception) -> JSONResponse:
 RiskProfile = Literal["dusuk", "orta", "yuksek"]
 
 
-def _validated_pin(value: str | None, missing_message: str) -> str:
-    if value is None or not str(value).strip():
+def _password_or_error(value: Any, username: str | None, missing_message: str) -> str:
+    if value is None or not str(value):
         raise ValueError(missing_message)
-    pin = str(value).strip()
-    if not is_valid_pin(pin):
-        raise ValueError(PIN_RULE)
-    if is_weak_pin(pin):
-        raise ValueError(WEAK_PIN_RULE)
-    return pin
+    problem = password_problem(str(value), username)
+    if problem:
+        raise ValueError(problem)
+    return str(value)
 
 
 class CreateUserRequest(BaseModel):
     username: str
     display_name: str | None = Field(default=None, max_length=100)
-    pin: str | None = Field(default=None, validate_default=True)  # zorunlu; eksikse Türkçe açıklamalı 422
-    website: str | None = Field(default=None, max_length=200)     # bal küpü (honeypot): insanlar boş bırakır
-    challenge_token: str | None = Field(default=None, max_length=200)
-    challenge_answer: str | int | None = None
+    password: str | None = Field(default=None, validate_default=True)  # zorunlu; politika ihlalinde Türkçe 422
+    website: str | None = Field(default=None, max_length=200)          # bal küpü (honeypot): insanlar boş bırakır
+    recaptcha_token: str | None = Field(default=None, max_length=4096)
 
     @field_validator("username")
     @classmethod
@@ -267,25 +273,26 @@ class CreateUserRequest(BaseModel):
             raise ValueError(DISPLAY_NAME_RULE)
         return value
 
-    @field_validator("pin", mode="before")
+    @field_validator("password", mode="before")
     @classmethod
-    def pin_required(cls, value: Any) -> str:
-        return _validated_pin(value, PIN_REQUIRED)
+    def password_strong(cls, value: Any, info: ValidationInfo) -> str:
+        return _password_or_error(value, info.data.get("username"), PASSWORD_REQUIRED)
 
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
-    pin: str | None = Field(default=None, max_length=6)
+    password: str | None = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
+    recaptcha_token: str | None = Field(default=None, max_length=4096)
 
 
-class SetPinRequest(BaseModel):
-    pin: str | None = Field(default=None, validate_default=True)
-    current_pin: str | None = Field(default=None, max_length=6)
+class SetPasswordRequest(BaseModel):
+    password: str | None = Field(default=None, validate_default=True)
+    current_password: str | None = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
 
-    @field_validator("pin", mode="before")
+    @field_validator("password", mode="before")
     @classmethod
-    def pin_valid(cls, value: Any) -> str:
-        return _validated_pin(value, "Yeni PIN girilmelidir.")
+    def password_strong(cls, value: Any) -> str:
+        return _password_or_error(value, None, "Yeni şifre girilmelidir.")
 
 
 class TradeRequest(BaseModel):
@@ -355,6 +362,7 @@ def public_config() -> dict[str, Any]:
         "language": "tr-TR",
         "initial_balances": {"TRY": float(settings.initial_try_balance), "USD": float(settings.initial_usd_balance)},
         "fx_spread": float(settings.fx_spread),
+        "recaptcha_enabled": recaptcha_enabled(),
         "risk_profiles": {k: v["label"] for k, v in ai_engine.RISK_PROFILES.items()},
     }
 
@@ -520,55 +528,48 @@ def ai_optimize(body: OptimizeRequest) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- portföy
-_used_challenges: TTLCache = TTLCache(maxsize=200_000, ttl=CHALLENGE_TTL_SECONDS + 60)
-_challenge_lock = threading.Lock()
 BOT_REJECTED = "Kayıt isteği doğrulanamadı. Lütfen sayfayı yenileyip tekrar deneyin."
 
 
-@app.get("/api/v1/auth/challenge", tags=["Portföy"])
-def auth_challenge() -> dict[str, Any]:
-    """Kayıt formu için tek kullanımlık insan doğrulama sorusu (ör. "4 + 3 kaç eder?")."""
-    return create_challenge()
-
-
-def _verify_human(body: CreateUserRequest, ip: str | None, svc: PortfolioService) -> None:
-    if body.website:  # gizli alanı yalnızca botlar doldurur
-        svc.log_event("BOT_ENGELLENDI", ip=ip, username=body.username, detail="Bal küpü (website) alanı dolu")
-        raise PortfolioError(BOT_REJECTED, 400)
-    try:
-        nonce = verify_challenge(body.challenge_token, body.challenge_answer)
-    except ChallengeError as exc:
-        svc.log_event("BOT_ENGELLENDI", ip=ip, username=body.username, detail=f"İnsan doğrulaması başarısız: {exc}")
-        raise PortfolioError(str(exc), 422) from None
-    with _challenge_lock:
-        if nonce in _used_challenges:
-            raise PortfolioError("Bu doğrulama sorusu zaten kullanıldı. Lütfen yeni soruyu yanıtlayın.", 422)
-        _used_challenges[nonce] = True
+def _require_human(token: str | None, username: str | None, ip: str | None, svc: PortfolioService, action: str) -> None:
+    """RECAPTCHA_SECRET_KEY tanımlıysa Google reCAPTCHA v2 belirtecini doğrular; başarısızsa 400 + denetim kaydı."""
+    problem = verify_recaptcha(token, ip)
+    if problem:
+        svc.log_event("RECAPTCHA_BASARISIZ", ip=ip, username=username, detail=f"{action}: {problem}")
+        raise PortfolioError(problem, 400)
 
 
 @app.post("/api/v1/users", tags=["Portföy"], status_code=201)
 def create_user(body: CreateUserRequest, request: Request,
                 svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    _verify_human(body, client_ip(request), svc)
-    user = svc.create_user(body.username, body.display_name, body.pin)
-    message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı. Hesabınız PIN ile korunuyor."
+    ip = client_ip(request)
+    if body.website:  # gizli alanı yalnızca botlar doldurur
+        svc.log_event("BOT_ENGELLENDI", ip=ip, username=body.username, detail="Bal küpü (website) alanı dolu")
+        raise PortfolioError(BOT_REJECTED, 400)
+    _require_human(body.recaptcha_token, body.username, ip, svc, "Kayıt")
+    user = svc.create_user(body.username, body.display_name, body.password)
+    message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı. Hesabınız güçlü şifreyle korunuyor."
     return {"message": message, "user": user, "token": create_token(user["id"])}
 
 
 @app.post("/api/v1/auth/login", tags=["Portföy"])
 def login(body: LoginRequest, request: Request, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.authenticate(body.username, body.pin or None, ip=client_ip(request))
+    ip = client_ip(request)
+    _require_human(body.recaptcha_token, body.username, ip, svc, "Giriş")
+    user = svc.authenticate(body.username, body.password or None, ip=ip)
     message = f"Hoş geldiniz, {user['display_name']}!"
-    if not user["has_pin"]:
-        message += " Güvenlik gereği işlem yapabilmek için hesabınıza bir PIN belirleyin."
-    return {"message": message, "user": user, "token": create_token(user["id"]), "pin_setup_required": not user["has_pin"]}
+    if user["password_upgrade_required"]:
+        message += " Güvenlik gereği işlem yapabilmek için hesabınıza güçlü bir şifre belirleyin."
+    return {"message": message, "user": user, "token": create_token(user["id"]),
+            "password_upgrade_required": user["password_upgrade_required"]}
 
 
-@app.post("/api/v1/users/{user_id}/pin", tags=["Portföy"])
-def set_pin(body: SetPinRequest, request: Request, user_id: int = Depends(require_session),
-            svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.set_pin(user_id, body.pin, body.current_pin, ip=client_ip(request))
-    return {"message": "PIN kodunuz kaydedildi. Bundan sonra girişte PIN istenecek.", "user": user, "token": create_token(user_id)}
+@app.post("/api/v1/users/{user_id}/password", tags=["Portföy"])
+def set_password(body: SetPasswordRequest, request: Request, user_id: int = Depends(require_session),
+                 svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    user = svc.set_password(user_id, body.password, body.current_password, ip=client_ip(request))
+    return {"message": "Şifreniz kaydedildi. Bundan sonra girişte bu şifre istenecek.", "user": user,
+            "token": create_token(user_id)}
 
 
 @app.get("/api/v1/users", tags=["Portföy"])
@@ -582,8 +583,9 @@ def portfolio(user_id: int, svc: PortfolioService = Depends(get_portfolio_servic
 
 
 @app.get("/api/v1/users/{user_id}/transactions", tags=["Portföy"])
-def transactions(user_id: int, limit: int = Query(default=50, ge=1, le=500),
+def transactions(user_id: int = Depends(require_session), limit: int = Query(default=50, ge=1, le=500),
                  svc: PortfolioService = Depends(get_portfolio_service)) -> list[dict[str, Any]]:
+    """İşlem geçmişi yalnızca hesabın sahibine açıktır."""
     return svc.transactions(user_id, limit)
 
 
