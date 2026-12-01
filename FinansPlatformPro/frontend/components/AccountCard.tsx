@@ -1,13 +1,33 @@
 "use client";
 
-import { useState } from "react";
-import { KeyRound, Landmark, LogIn, LogOut, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { BotOff, KeyRound, Landmark, LogIn, LogOut, RefreshCw, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
 import { useApp } from "./AppContext";
-import { api, ApiError, errorMessage, type AuthResponse } from "@/lib/api";
+import { api, ApiError, errorMessage, type AuthResponse, type Challenge } from "@/lib/api";
 import { money } from "@/lib/format";
 
 const PIN_RE = /^\d{4,6}$/;
 const PIN_RULE = "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır.";
+const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
+const USERNAME_RULE = "Kullanıcı adı 3–24 karakter olmalı ve yalnızca harf (a–z), rakam, alt çizgi (_) veya tire (-) içermelidir.";
+const WEAK_PIN_RULE = "Bu PIN kolay tahmin edilebilir (ardışık, tekrar eden veya çok yaygın rakamlar). Lütfen daha güçlü bir PIN seçin.";
+const COMMON_PINS = new Set(["1212", "1122", "1313", "2580", "0852", "1004", "2000", "2001", "6969", "1010", "1001",
+  "112233", "121212", "123123", "696969", "159753", "147258", "102030"]);
+
+/** Sunucudaki `security.is_weak_pin` kuralının aynısı (son karar sunucudadır). */
+function isWeakPin(pin: string): boolean {
+  if (COMMON_PINS.has(pin)) return true;
+  const steps = new Set<number>();
+  for (let i = 1; i < pin.length; i++) steps.add((Number(pin[i]) - Number(pin[i - 1]) + 10) % 10);
+  if (steps.size === 1 && [0, 1, 9].includes([...steps][0])) return true;
+  return [1, 2, 3].some((size) => size < pin.length && pin.length % size === 0 && pin === pin.slice(0, size).repeat(pin.length / size));
+}
+
+function pinProblem(pin: string): string | null {
+  if (!PIN_RE.test(pin)) return PIN_RULE;
+  if (isWeakPin(pin)) return WEAK_PIN_RULE;
+  return null;
+}
 
 function PinInput({ value, onChange, placeholder, autoFocus, required }: {
   value: string;
@@ -43,26 +63,53 @@ export function AccountCard() {
   const [pin, setPin] = useState("");
   const [pinRequired, setPinRequired] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [website, setWebsite] = useState(""); // bal küpü: gerçek kullanıcılar görmez, botlar doldurur
 
   const initial = config?.initial_balances ?? { TRY: 100_000, USD: 10_000 };
 
+  const loadChallenge = useCallback(async () => {
+    setAnswer("");
+    try {
+      setChallenge(await api<Challenge>("/api/v1/auth/challenge"));
+    } catch {
+      setChallenge(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode === "kayit" && !user) void loadChallenge();
+  }, [mode, user, loadChallenge]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const name = username.trim().toLowerCase();
-    if (name.length < 3) {
-      notify("Kullanıcı adı en az 3 karakter olmalıdır.", "error");
-      return;
-    }
-    if ((mode === "kayit" || pin) && !PIN_RE.test(pin)) {
-      notify(mode === "kayit" && !pin ? "Hesap oluşturmak için 4–6 haneli bir PIN belirlemelisiniz." : PIN_RULE, "error");
-      return;
+    const name = username.trim();
+    if (mode === "kayit") {
+      if (!USERNAME_RE.test(name)) return notify(USERNAME_RULE, "error");
+      if (!pin) return notify("Hesap oluşturmak için 4–6 haneli bir PIN belirlemelisiniz.", "error");
+      const problem = pinProblem(pin);
+      if (problem) return notify(problem, "error");
+      if (!challenge || !/^-?\d+$/.test(answer.trim())) return notify("Lütfen insan doğrulama sorusunu yanıtlayın.", "error");
+    } else {
+      if (name.length < 3) return notify("Kullanıcı adı en az 3 karakter olmalıdır.", "error");
+      if (pin && !PIN_RE.test(pin)) return notify(PIN_RULE, "error");
     }
     setBusy(true);
     try {
       const res =
         mode === "kayit"
-          ? await api<AuthResponse>("/api/v1/users", { body: { username: name, display_name: displayName.trim() || undefined, pin } })
-          : await api<AuthResponse>("/api/v1/auth/login", { body: { username: name, pin: pin || undefined } });
+          ? await api<AuthResponse>("/api/v1/users", {
+              body: {
+                username: name,
+                display_name: displayName.trim() || undefined,
+                pin,
+                website,
+                challenge_token: challenge?.token,
+                challenge_answer: answer.trim(),
+              },
+            })
+          : await api<AuthResponse>("/api/v1/auth/login", { body: { username: name.toLowerCase(), pin: pin || undefined } });
       notify(res.message, res.pin_setup_required ? "info" : "success");
       login(res.user, res.token);
       setUsername("");
@@ -72,6 +119,7 @@ export function AccountCard() {
       setMode("giris");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401 && mode === "giris") setPinRequired(true);
+      if (mode === "kayit") void loadChallenge(); // doğrulama sorusu tek kullanımlıktır
       notify(errorMessage(err), "error");
     } finally {
       setBusy(false);
@@ -120,10 +168,34 @@ export function AccountCard() {
           </button>
         ))}
       </div>
-      <form onSubmit={submit} className="space-y-2.5">
-        <input className="input" placeholder="Kullanıcı adı" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+      <form onSubmit={submit} className="relative space-y-2.5">
+        <input
+          className="input"
+          placeholder={mode === "kayit" ? "Kullanıcı adı (a–z, 0–9, _ -)" : "Kullanıcı adı"}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          autoComplete="username"
+          maxLength={mode === "kayit" ? 24 : 50}
+          pattern={mode === "kayit" ? "[a-zA-Z0-9_\\-]{3,24}" : undefined}
+          title={mode === "kayit" ? USERNAME_RULE : undefined}
+          required
+        />
         {mode === "kayit" && (
-          <input className="input" placeholder="Görünen ad (isteğe bağlı)" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+          <input
+            className="input"
+            placeholder="Görünen ad (isteğe bağlı)"
+            value={displayName}
+            maxLength={100}
+            onChange={(e) => setDisplayName(e.target.value.replace(/[<>"'`\\]/g, ""))}
+          />
+        )}
+        {mode === "kayit" && (
+          <div aria-hidden="true" className="pointer-events-none absolute -left-[10000px] top-auto h-px w-px overflow-hidden opacity-0">
+            <label>
+              Web siteniz (boş bırakın)
+              <input type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+            </label>
+          </div>
         )}
         <PinInput
           value={pin}
@@ -132,6 +204,32 @@ export function AccountCard() {
           required={mode === "kayit"}
           placeholder={mode === "kayit" ? "PIN (4–6 haneli rakam)" : "PIN kodunuz"}
         />
+        {mode === "kayit" && (
+          <div className="rounded-lg border border-line bg-night/50 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span className="flex items-center gap-1.5">
+                <BotOff className="size-3.5 text-electric" /> İnsan doğrulaması
+              </span>
+              <button type="button" className="text-slate-500 hover:text-white" onClick={() => void loadChallenge()} aria-label="Yeni soru al" title="Yeni soru al">
+                <RefreshCw className="size-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 font-mono text-sm font-semibold text-white">{challenge?.question ?? "Soru yükleniyor…"}</span>
+              <input
+                className="input py-1.5 font-mono"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={3}
+                required
+                aria-label="Doğrulama sorusunun cevabı"
+                placeholder="Cevap"
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value.replace(/[^\d-]/g, "").slice(0, 3))}
+              />
+            </div>
+          </div>
+        )}
         <button className="btn-primary w-full" disabled={busy}>
           {mode === "giris" ? <LogIn className="size-4" /> : <UserPlus className="size-4" />}
           {busy ? "İşleniyor…" : mode === "giris" ? "Giriş Yap" : "Hesap Oluştur"}
@@ -147,7 +245,7 @@ export function AccountCard() {
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
           <span>
             Hesabınız zorunlu PIN ile korunur. PIN&apos;iniz <b>PBKDF2-SHA256</b> ile tuzlanıp özetlenerek saklanır; açık hâliyle hiçbir yerde
-            tutulmaz.
+            tutulmaz. 1234, 0000 gibi ardışık veya tekrar eden PIN&apos;ler kabul edilmez.
           </span>
         </p>
       )}
@@ -168,8 +266,9 @@ function PinSettings() {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!user) return;
-    if (!PIN_RE.test(pin)) {
-      notify(PIN_RULE, "error");
+    const problem = pinProblem(pin);
+    if (problem) {
+      notify(problem, "error");
       return;
     }
     setBusy(true);

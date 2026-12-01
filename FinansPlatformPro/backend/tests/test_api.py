@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -19,8 +21,15 @@ def client():
     main.rate_limiter.reset()
 
 
+def human(client) -> dict:
+    """İnsan doğrulama sorusunu alır ve çözer (ör. "4 + 3 kaç eder?")."""
+    ch = client.get("/api/v1/auth/challenge").json()
+    a, op, b = re.match(r"(\d+) ([+−]) (\d+)", ch["question"]).groups()
+    return {"challenge_token": ch["token"], "challenge_answer": int(a) + int(b) if op == "+" else int(a) - int(b)}
+
+
 def signup(client, username: str, pin: str = PIN) -> tuple[int, dict[str, str]]:
-    body = client.post("/api/v1/users", json={"username": username, "pin": pin}).json()
+    body = client.post("/api/v1/users", json={"username": username, "pin": pin, **human(client)}).json()
     return body["user"]["id"], {"Authorization": f"Bearer {body['token']}"}
 
 
@@ -107,14 +116,14 @@ def test_sentiment_endpoint_and_xai_integration(client):
     ({"username": "pinsiz", "pin": "12a4"}, "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır."),
 ])
 def test_signup_requires_valid_pin(client, payload, message):
-    r = client.post("/api/v1/users", json=payload)
+    r = client.post("/api/v1/users", json={**payload, **human(client)})
     assert r.status_code == 422 and r.json()["detail"] == "İstek doğrulanamadı."
     assert {"field": "pin", "message": message} in r.json()["errors"]
     assert client.get("/api/v1/users").json() == []
 
 
 def test_pin_protected_account_requires_token(client):
-    created = client.post("/api/v1/users", json={"username": "pinli", "pin": PIN}).json()
+    created = client.post("/api/v1/users", json={"username": "pinli", "pin": PIN, **human(client)}).json()
     uid, token = created["user"]["id"], created["token"]
     assert created["user"]["has_pin"] is True and "PIN ile korunuyor" in created["message"]
     trade = {"symbol": "THYAO.IS", "quantity": 1}
@@ -142,10 +151,10 @@ def test_legacy_account_must_set_pin_before_trading(client):
         r = client.post(f"/api/v1/users/{uid}/{path}", json=body, headers=headers)
         assert r.status_code == 403 and "PIN belirlemelisiniz" in r.json()["detail"], path
 
-    assert client.post(f"/api/v1/users/{uid}/pin", json={"pin": "5555"}).status_code == 401  # oturum şart
+    assert client.post(f"/api/v1/users/{uid}/pin", json={"pin": "7391"}).status_code == 401  # oturum şart
     bad = client.post(f"/api/v1/users/{uid}/pin", json={"pin": "12"}, headers=headers)
     assert bad.status_code == 422 and bad.json()["errors"][0]["message"].startswith("PIN 4–6 haneli")
-    r = client.post(f"/api/v1/users/{uid}/pin", json={"pin": "5555"}, headers=headers).json()
+    r = client.post(f"/api/v1/users/{uid}/pin", json={"pin": "7391"}, headers=headers).json()
     assert r["user"]["has_pin"] is True
     new_headers = {"Authorization": f"Bearer {r['token']}"}
     assert client.post(f"/api/v1/users/{uid}/fx-swap", json={"from_currency": "TRY", "amount": 340}, headers=new_headers).status_code == 200
@@ -156,15 +165,15 @@ TOO_MANY = "Çok fazla istek gönderdiniz. Lütfen bir süre bekleyip tekrar den
 
 
 def test_rate_limit_signup_3_per_minute(client):
-    codes = [client.post("/api/v1/users", json={"username": f"spam_{i}", "pin": PIN}).status_code for i in range(4)]
+    codes = [client.post("/api/v1/users", json={"username": f"spam_{i}", "pin": PIN, **human(client)}).status_code for i in range(4)]
     assert codes == [201, 201, 201, 429]
-    r = client.post("/api/v1/users", json={"username": "spam_x", "pin": PIN})
+    r = client.post("/api/v1/users", json={"username": "spam_x", "pin": PIN, **human(client)})
     assert r.status_code == 429 and r.json()["detail"] == TOO_MANY
     assert int(r.headers["retry-after"]) >= 1 and r.headers["x-ratelimit-remaining"] == "0"
     assert r.headers["x-content-type-options"] == "nosniff"
     # Farklı IP etkilenmez
     other = TestClient(main.app, client=("203.0.113.9", 50000))
-    assert other.post("/api/v1/users", json={"username": "baska_ip", "pin": PIN}).status_code == 201
+    assert other.post("/api/v1/users", json={"username": "baska_ip", "pin": PIN, **human(other)}).status_code == 201
 
 
 def test_rate_limit_login_10_per_minute(client):

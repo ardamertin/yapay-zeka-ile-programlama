@@ -14,7 +14,7 @@ def svc():
 
 def make_legacy(svc, username: str) -> dict:
     """PIN zorunluluğundan önce açılmış (pin_hash boş) eski bir hesabı taklit eder."""
-    user = svc.create_user(username, pin="0000")
+    user = svc.create_user(username, pin="7316")
     with svc.engine.begin() as conn:
         conn.execute(text("UPDATE users SET pin_hash = NULL WHERE id = :id"), {"id": user["id"]})
     return {**user, "has_pin": False}
@@ -76,11 +76,11 @@ def test_pin_lockout_after_failed_attempts(svc):
 
 def test_set_pin_for_legacy_and_change(svc):
     uid = make_legacy(svc, "pinsiz")["id"]
-    assert svc.set_pin(uid, "9876")["has_pin"] is True
+    assert svc.set_pin(uid, "4831")["has_pin"] is True
     with pytest.raises(PortfolioError, match="Mevcut PIN hatalı"):
-        svc.set_pin(uid, "1234", current_pin="0000")
-    svc.set_pin(uid, "1234", current_pin="9876")
-    assert svc.authenticate("pinsiz", "1234")["id"] == uid
+        svc.set_pin(uid, "5927", current_pin="0000")
+    svc.set_pin(uid, "5927", current_pin="4831")
+    assert svc.authenticate("pinsiz", "5927")["id"] == uid
 
 
 def test_legacy_database_gets_pin_column(tmp_path):

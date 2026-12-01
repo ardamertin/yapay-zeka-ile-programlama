@@ -1,4 +1,4 @@
-"""Bağımlılıksız, bellek içi IP bazlı kayan pencere (sliding window) hız sınırlayıcı ve güvenlik başlıkları (ASGI)."""
+"""Bağımlılıksız ASGI güvenlik katmanı: IP bazlı kayan pencere hız sınırı, istek gövdesi boyut sınırı, güvenlik başlıkları."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,10 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+import anyio
+
 RATE_LIMIT_MESSAGE = "Çok fazla istek gönderdiniz. Lütfen bir süre bekleyip tekrar deneyin."
+PAYLOAD_TOO_LARGE_MESSAGE = "İstek gövdesi çok büyük. En fazla {limit} KB veri gönderilebilir."
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -39,6 +42,7 @@ class SlidingWindowLimiter:
 
     def __init__(self, max_keys: int = 50_000):
         self._hits: dict[tuple[str, str], deque[float]] = {}
+        self._reported: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
         self._max_keys = max_keys
         self._calls = 0
@@ -67,9 +71,21 @@ class SlidingWindowLimiter:
             for k in sorted(self._hits, key=lambda k: self._hits[k][-1])[: len(self._hits) - self._max_keys]:
                 del self._hits[k]
 
+    def should_report(self, bucket: str, client: str, window: float, now: float | None = None) -> bool:
+        """Aşım bildirimi pencere başına (kova, IP) için bir kez — sel saldırısı denetim kaydını şişirmez."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if now - self._reported.get((bucket, client), -1e18) < window:
+                return False
+            self._reported[(bucket, client)] = now
+            if len(self._reported) > self._max_keys:
+                self._reported = {k: t for k, t in self._reported.items() if now - t < 3600}
+            return True
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()
+            self._reported.clear()
 
 
 def _client_ip(scope: Scope) -> str:
@@ -84,12 +100,25 @@ async def _send_json(send: Send, status: int, payload: dict[str, Any], headers: 
     await send({"type": "http.response.body", "body": body})
 
 
+RejectHook = Callable[[str, str, str], None]  # (kova, istemci IP, yol)
+
+
 class RateLimitMiddleware:
-    def __init__(self, app: ASGIApp, rules: list[RateRule], limiter: SlidingWindowLimiter, enabled: bool = True):
+    def __init__(self, app: ASGIApp, rules: list[RateRule], limiter: SlidingWindowLimiter, enabled: bool = True,
+                 on_reject: RejectHook | None = None):
         self.app = app
         self.rules = rules
         self.limiter = limiter
         self.enabled = enabled
+        self.on_reject = on_reject
+
+    async def _report(self, rule_: RateRule, ip: str, path: str) -> None:
+        if self.on_reject is None or not self.limiter.should_report(rule_.bucket, ip, rule_.window):
+            return
+        try:
+            await anyio.to_thread.run_sync(self.on_reject, rule_.bucket, ip, path)
+        except Exception:  # pragma: no cover - kayıt hatası isteği etkilemez
+            pass
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not self.enabled:
@@ -101,9 +130,11 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        allowed, remaining, retry_after = self.limiter.hit(matched.bucket, _client_ip(scope), matched.limit, matched.window)
+        ip = _client_ip(scope)
+        allowed, remaining, retry_after = self.limiter.hit(matched.bucket, ip, matched.limit, matched.window)
         limit_headers = [(b"x-ratelimit-limit", str(matched.limit).encode()), (b"x-ratelimit-remaining", str(remaining).encode())]
         if not allowed:
+            await self._report(matched, ip, path)
             await _send_json(send, 429, {"detail": RATE_LIMIT_MESSAGE},
                              [*limit_headers, (b"retry-after", str(max(1, math.ceil(retry_after))).encode())])
             return
@@ -114,6 +145,53 @@ class RateLimitMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+class BodySizeLimitMiddleware:
+    """Belirlenen sınırı aşan istek gövdelerini uygulamaya ulaşmadan 413 ile reddeder.
+    Content-Length başlığı yoksa (chunked) gövde okunurken sayılır."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int):
+        self.app = app
+        self.max_bytes = max_bytes
+        self.message = PAYLOAD_TOO_LARGE_MESSAGE.format(limit=max_bytes // 1024)
+
+    async def _reject(self, send: Send) -> None:
+        await _send_json(send, 413, {"detail": self.message}, [(b"connection", b"close")])
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            await self.app(scope, receive, send)
+            return
+        for name, value in scope.get("headers", []):
+            if name == b"content-length":
+                try:
+                    if int(value) > self.max_bytes:
+                        await self._reject(send)
+                        return
+                except ValueError:
+                    await _send_json(send, 400, {"detail": "Geçersiz Content-Length başlığı."}, [])
+                    return
+
+        messages: list[dict[str, Any]] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                messages.append(message)
+                break
+            total += len(message.get("body", b""))
+            if total > self.max_bytes:
+                await self._reject(send)
+                return
+            messages.append(message)
+            if not message.get("more_body", False):
+                break
+
+        async def replay() -> dict[str, Any]:
+            return messages.pop(0) if messages else await receive()
+
+        await self.app(scope, replay, send)
 
 
 SECURITY_HEADERS: list[tuple[bytes, bytes]] = [

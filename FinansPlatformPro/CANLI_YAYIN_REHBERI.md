@@ -44,9 +44,11 @@ git push -u origin main
 | `DATABASE_URL` | Supabase Session pooler adresi |
 | `ALLOWED_ORIGINS` | `https://finans-platform-pro.vercel.app,https://alanadiniz.com.tr,https://www.alanadiniz.com.tr` (yalnızca bu adresler kabul edilir) |
 | `SECRET_KEY` | Render otomatik üretir (PIN oturumlarını imzalar — **değiştirmeyin**) |
+| `ENV` | `production` (Swagger/ReDoc kapanır, sağlık yanıtı sadeleşir) |
+| `ADMIN_TOKEN` | Render otomatik üretir; güvenlik denetim kaydını okumak için |
 
 3. Dağıtım bitince `https://<servis>.onrender.com/api/v1/health` adresi şunu döndürmelidir:
-   `{"status": "sağlıklı", "database": "bağlı", "database_engine": "postgresql", ...}`
+   `{"status": "ok"}` (üretimde altyapı ayrıntısı gösterilmez; `/docs` ve `/redoc` kapalıdır)
 
 > Ücretsiz planda servis 15 dakika boşta kalınca uyur; ilk istek ~30–60 sn sürebilir. Canlı yayın için **Starter** plan önerilir.
 
@@ -97,7 +99,8 @@ Marka adı, sayfa başlığı ve logo çalışma anında `GET /api/v1/config` u�
 
 ## 5. Yayın Sonrası Kontrol Listesi
 
-- [ ] `https://api.alanadiniz.com.tr/api/v1/health` → `"database": "bağlı"`
+- [ ] `https://api.alanadiniz.com.tr/api/v1/health` → `{"status": "ok"}`; `/docs` → 404
+- [ ] Denetim kaydı: `curl -H "X-Admin-Token: <ADMIN_TOKEN>" https://api.alanadiniz.com.tr/api/v1/security/logs`
 - [ ] Ana sayfada üst şerit fiyatları ve başlıktaki marka adı görünüyor
 - [ ] PIN'li yeni hesap açılıyor; çıkış yapıp PIN ile tekrar giriş yapılabiliyor
 - [ ] Alım-satım ve döviz takası çalışıyor; işlem geçmişi Supabase'de kalıcı (servis yeniden başlatılınca kaybolmuyor)

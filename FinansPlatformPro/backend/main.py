@@ -1,6 +1,7 @@
 """FastAPI uygulaması — yüksek hızlı, önbellekli AI & veri servisi."""
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import threading
@@ -20,8 +21,13 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.config import APP_NAME, settings
-from backend.core.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter, rule
-from backend.core.security import create_token, is_valid_pin, verify_token
+from backend.core.rate_limit import (
+    BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter, rule,
+)
+from backend.core.security import (
+    CHALLENGE_TTL_SECONDS, DISPLAY_NAME_RULE, USERNAME_RULE, WEAK_PIN_RULE, ChallengeError, create_challenge,
+    create_token, is_safe_text, is_valid_pin, is_valid_username, is_weak_pin, verify_challenge, verify_token,
+)
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
 from backend.services.market_data import MarketDataError
@@ -53,6 +59,10 @@ async def lifespan(app: FastAPI):
 
 def get_portfolio_service(request: Request) -> PortfolioService:
     return request.app.state.portfolio
+
+
+def client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
 
 
 def _bearer(request: Request) -> str | None:
@@ -98,11 +108,15 @@ def cached_ai(key: tuple, compute: Callable[[], Any]) -> Any:
 
 
 # --------------------------------------------------------------------------- uygulama
+# Üretimde (ENV=production) API şeması ve Swagger/ReDoc arayüzleri yayınlanmaz.
 app = FastAPI(
     title=f"{APP_NAME} API",
     version=settings.app_version,
     description=f"{APP_NAME} yapay zekâ destekli finans platformu — piyasa verisi, tahmin, risk ve sanal portföy servisleri.",
     lifespan=lifespan,
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 USER_PATH = r"^/api/v1/users/\d+"
 RATE_RULES = [
@@ -113,10 +127,19 @@ RATE_RULES = [
 ]
 rate_limiter = SlidingWindowLimiter()
 
-# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → sıkıştırma → uygulama.
-# CORS en dışta olduğundan 429 yanıtları da tarayıcıda okunabilir.
+
+def _log_rate_limit(bucket: str, ip: str, path: str) -> None:
+    svc = getattr(app.state, "portfolio", None)
+    if svc is not None:
+        svc.log_event("HIZ_SINIRI_ASILDI", ip=ip, detail=f"{bucket} kovası · {path}")
+
+
+# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → gövde boyutu sınırı → sıkıştırma → uygulama.
+# CORS en dışta olduğundan 429/413 yanıtları da tarayıcıda okunabilir.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
-app.add_middleware(RateLimitMiddleware, rules=RATE_RULES, limiter=rate_limiter, enabled=settings.rate_limit_enabled)
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
+app.add_middleware(RateLimitMiddleware, rules=RATE_RULES, limiter=rate_limiter, enabled=settings.rate_limit_enabled,
+                   on_reject=_log_rate_limit)
 app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_domain not in ("", "localhost"))
 app.add_middleware(
     CORSMiddleware,
@@ -214,15 +237,35 @@ RiskProfile = Literal["dusuk", "orta", "yuksek"]
 def _validated_pin(value: str | None, missing_message: str) -> str:
     if value is None or not str(value).strip():
         raise ValueError(missing_message)
-    if not is_valid_pin(str(value).strip()):
+    pin = str(value).strip()
+    if not is_valid_pin(pin):
         raise ValueError(PIN_RULE)
-    return str(value).strip()
+    if is_weak_pin(pin):
+        raise ValueError(WEAK_PIN_RULE)
+    return pin
 
 
 class CreateUserRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=50)
+    username: str
     display_name: str | None = Field(default=None, max_length=100)
     pin: str | None = Field(default=None, validate_default=True)  # zorunlu; eksikse Türkçe açıklamalı 422
+    website: str | None = Field(default=None, max_length=200)     # bal küpü (honeypot): insanlar boş bırakır
+    challenge_token: str | None = Field(default=None, max_length=200)
+    challenge_answer: str | int | None = None
+
+    @field_validator("username")
+    @classmethod
+    def username_strict(cls, value: str) -> str:
+        if not is_valid_username(value.strip()):
+            raise ValueError(USERNAME_RULE)
+        return value.strip()
+
+    @field_validator("display_name")
+    @classmethod
+    def display_name_safe(cls, value: str | None) -> str | None:
+        if value is not None and not is_safe_text(value):
+            raise ValueError(DISPLAY_NAME_RULE)
+        return value
 
     @field_validator("pin", mode="before")
     @classmethod
@@ -276,7 +319,10 @@ class CopyRequest(BaseModel):
 # --------------------------------------------------------------------------- genel
 @app.get("/", tags=["Genel"])
 def root() -> dict[str, Any]:
-    return {"app": APP_NAME, "status": "çalışıyor", "message": f"{APP_NAME} API hizmetinize hazır.", "docs": "/docs"}
+    body: dict[str, Any] = {"app": APP_NAME, "status": "çalışıyor", "message": f"{APP_NAME} API hizmetinize hazır."}
+    if not settings.is_production:
+        body["docs"] = "/docs"
+    return body
 
 
 @app.get("/api/v1/health", tags=["Genel"])
@@ -291,6 +337,8 @@ def health(request: Request) -> JSONResponse:
         logger.error("Veritabanı sağlık kontrolü başarısız: %s", exc)
         database = "ulaşılamıyor"
     healthy = database == "bağlı"
+    if settings.is_production:  # üretimde altyapı ayrıntısı sızdırılmaz
+        return JSONResponse(status_code=200 if healthy else 503, content={"status": "ok" if healthy else "error"})
     return JSONResponse(
         status_code=200 if healthy else 503,
         content={"status": "sağlıklı" if healthy else "sorunlu", "app": APP_NAME, "version": settings.app_version,
@@ -472,16 +520,44 @@ def ai_optimize(body: OptimizeRequest) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- portföy
+_used_challenges: TTLCache = TTLCache(maxsize=200_000, ttl=CHALLENGE_TTL_SECONDS + 60)
+_challenge_lock = threading.Lock()
+BOT_REJECTED = "Kayıt isteği doğrulanamadı. Lütfen sayfayı yenileyip tekrar deneyin."
+
+
+@app.get("/api/v1/auth/challenge", tags=["Portföy"])
+def auth_challenge() -> dict[str, Any]:
+    """Kayıt formu için tek kullanımlık insan doğrulama sorusu (ör. "4 + 3 kaç eder?")."""
+    return create_challenge()
+
+
+def _verify_human(body: CreateUserRequest, ip: str | None, svc: PortfolioService) -> None:
+    if body.website:  # gizli alanı yalnızca botlar doldurur
+        svc.log_event("BOT_ENGELLENDI", ip=ip, username=body.username, detail="Bal küpü (website) alanı dolu")
+        raise PortfolioError(BOT_REJECTED, 400)
+    try:
+        nonce = verify_challenge(body.challenge_token, body.challenge_answer)
+    except ChallengeError as exc:
+        svc.log_event("BOT_ENGELLENDI", ip=ip, username=body.username, detail=f"İnsan doğrulaması başarısız: {exc}")
+        raise PortfolioError(str(exc), 422) from None
+    with _challenge_lock:
+        if nonce in _used_challenges:
+            raise PortfolioError("Bu doğrulama sorusu zaten kullanıldı. Lütfen yeni soruyu yanıtlayın.", 422)
+        _used_challenges[nonce] = True
+
+
 @app.post("/api/v1/users", tags=["Portföy"], status_code=201)
-def create_user(body: CreateUserRequest, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+def create_user(body: CreateUserRequest, request: Request,
+                svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    _verify_human(body, client_ip(request), svc)
     user = svc.create_user(body.username, body.display_name, body.pin)
     message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı. Hesabınız PIN ile korunuyor."
     return {"message": message, "user": user, "token": create_token(user["id"])}
 
 
 @app.post("/api/v1/auth/login", tags=["Portföy"])
-def login(body: LoginRequest, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.authenticate(body.username, body.pin or None)
+def login(body: LoginRequest, request: Request, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    user = svc.authenticate(body.username, body.pin or None, ip=client_ip(request))
     message = f"Hoş geldiniz, {user['display_name']}!"
     if not user["has_pin"]:
         message += " Güvenlik gereği işlem yapabilmek için hesabınıza bir PIN belirleyin."
@@ -489,9 +565,9 @@ def login(body: LoginRequest, svc: PortfolioService = Depends(get_portfolio_serv
 
 
 @app.post("/api/v1/users/{user_id}/pin", tags=["Portföy"])
-def set_pin(body: SetPinRequest, user_id: int = Depends(require_session),
+def set_pin(body: SetPinRequest, request: Request, user_id: int = Depends(require_session),
             svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.set_pin(user_id, body.pin, body.current_pin)
+    user = svc.set_pin(user_id, body.pin, body.current_pin, ip=client_ip(request))
     return {"message": "PIN kodunuz kaydedildi. Bundan sonra girişte PIN istenecek.", "user": user, "token": create_token(user_id)}
 
 
@@ -512,24 +588,27 @@ def transactions(user_id: int, limit: int = Query(default=50, ge=1, le=500),
 
 
 @app.post("/api/v1/users/{user_id}/buy", tags=["Portföy"])
-def buy(body: TradeRequest, user_id: int = Depends(authorize_user), svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.buy(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.amount)
+def buy(body: TradeRequest, request: Request, user_id: int = Depends(authorize_user),
+        svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    return svc.buy(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.amount, ip=client_ip(request))
 
 
 @app.post("/api/v1/users/{user_id}/sell", tags=["Portföy"])
-def sell(body: SellRequest, user_id: int = Depends(authorize_user), svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.sell(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.sell_all)
+def sell(body: SellRequest, request: Request, user_id: int = Depends(authorize_user),
+         svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    return svc.sell(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.sell_all, ip=client_ip(request))
 
 
 @app.post("/api/v1/users/{user_id}/fx-swap", tags=["Portföy"])
-def fx_swap(body: FxSwapRequest, user_id: int = Depends(authorize_user), svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.fx_swap(user_id, body.from_currency, body.amount)
+def fx_swap(body: FxSwapRequest, request: Request, user_id: int = Depends(authorize_user),
+            svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    return svc.fx_swap(user_id, body.from_currency, body.amount, ip=client_ip(request))
 
 
 @app.post("/api/v1/users/{user_id}/copy", tags=["Portföy"])
-def copy_portfolio(body: CopyRequest | None = None, user_id: int = Depends(authorize_user),
+def copy_portfolio(request: Request, body: CopyRequest | None = None, user_id: int = Depends(authorize_user),
                    svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.copy_portfolio(user_id, body.leader_id if body else None)
+    return svc.copy_portfolio(user_id, body.leader_id if body else None, ip=client_ip(request))
 
 
 @app.get("/api/v1/leaderboard", tags=["Portföy"])
@@ -537,3 +616,15 @@ def leaderboard(limit: int = Query(default=20, ge=1, le=100),
                 svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     rows = svc.leaderboard(limit)
     return {"title": "Yatırımcı Ligi", "count": len(rows), "rankings": rows}
+
+
+# --------------------------------------------------------------------------- güvenlik denetim kaydı (yönetici)
+@app.get("/api/v1/security/logs", tags=["Güvenlik"], include_in_schema=False)
+def security_logs(request: Request, limit: int = Query(default=100, ge=1, le=500), event: str | None = None,
+                  svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Yalnızca ADMIN_TOKEN tanımlıysa ve `X-Admin-Token` başlığı eşleşirse açılır; aksi hâlde 404 döner."""
+    supplied = request.headers.get("X-Admin-Token", "")
+    if not settings.admin_token or not hmac.compare_digest(supplied, settings.admin_token):
+        raise StarletteHTTPException(status_code=404)
+    rows = svc.security_logs(limit, event)
+    return {"count": len(rows), "logs": rows}

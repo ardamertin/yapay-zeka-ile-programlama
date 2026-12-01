@@ -209,6 +209,11 @@ export interface AuthResponse {
   token: string;
   pin_setup_required?: boolean;
 }
+export interface Challenge {
+  question: string;
+  token: string;
+  expires_in: number;
+}
 export interface RadarRow {
   symbol: string;
   name: string;

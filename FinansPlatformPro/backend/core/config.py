@@ -43,6 +43,12 @@ class Settings:
     cors_origins: list[str] = field(default_factory=lambda: _allowed_origins())
     cors_origin_regex: str | None = os.getenv("CORS_ORIGIN_REGEX") or None  # yalnızca açıkça verilirse uygulanır
 
+    # Ortam: ENV=production → Swagger/ReDoc kapalı, sağlık yanıtı sade
+    environment: str = (os.getenv("ENV") or os.getenv("ENVIRONMENT") or "development").strip().lower()
+    max_body_bytes: int = int(os.getenv("MAX_BODY_BYTES", str(64 * 1024)))
+    audit_high_value_try: Decimal = Decimal(os.getenv("AUDIT_HIGH_VALUE_TRY", "50000"))
+    admin_token: str | None = os.getenv("ADMIN_TOKEN") or None  # tanımlıysa denetim kaydı uç noktası açılır
+
     # IP bazlı hız sınırları (istek / dakika)
     rate_limit_enabled: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
     rate_limit_signup: int = int(os.getenv("RATE_LIMIT_SIGNUP", "3"))
@@ -78,6 +84,10 @@ class Settings:
     fx_spread: Decimal = Decimal(os.getenv("FX_SPREAD", "0.002"))  # 0.002 = %0,2
 
     monte_carlo_simulations: int = int(os.getenv("MONTE_CARLO_SIMULATIONS", "1000"))
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment in ("production", "prod", "uretim", "üretim")
 
 
 settings = Settings()

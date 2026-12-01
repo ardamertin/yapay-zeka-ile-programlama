@@ -23,7 +23,7 @@ def test_new_user_gets_initial_balances(svc):
     assert user["balances"] == {"TRY": 100000.0, "USD": 10000.0}
     with pytest.raises(PortfolioError, match="zaten kullanımda"):
         svc.create_user("arda_1", pin=PIN)
-    with pytest.raises(PortfolioError, match="3-50 karakter"):
+    with pytest.raises(PortfolioError, match="3–24 karakter"):
         svc.create_user("a!", pin=PIN)
 
 

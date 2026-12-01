@@ -1,21 +1,29 @@
 """Çok kullanıcılı sanal portföy servisi (SQLite / PostgreSQL uyumlu, SQLAlchemy 2.0)."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from sqlalchemy import (
-    DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, create_engine, event, inspect, select, text,
+    CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, create_engine, event, inspect,
+    select, text,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.core.config import normalize_database_url, settings
-from backend.core.security import hash_pin, is_valid_pin, verify_pin
+from backend.core.security import (
+    DISPLAY_NAME_RULE, USERNAME_RULE, WEAK_PIN_RULE, hash_ip, hash_pin, is_safe_text, is_valid_pin, is_valid_username,
+    is_weak_pin, verify_pin,
+)
+
+logger = logging.getLogger(__name__)
 
 MONEY = Decimal("0.01")
 QTY = Decimal("0.000001")
@@ -67,6 +75,11 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
+    # Veritabanı seviyesinde son savunma hattı: bakiye hiçbir koşulda eksiye düşemez (yeni kurulumlarda)
+    __table_args__ = (
+        CheckConstraint("try_balance >= 0", name="ck_users_try_balance_nonnegative"),
+        CheckConstraint("usd_balance >= 0", name="ck_users_usd_balance_nonnegative"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(100))
@@ -79,7 +92,10 @@ class User(Base):
 
 class Holding(Base):
     __tablename__ = "holdings"
-    __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_holding_user_symbol"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "symbol", name="uq_holding_user_symbol"),
+        CheckConstraint("quantity >= 0", name="ck_holdings_quantity_nonnegative"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     symbol: Mapped[str] = mapped_column(String(32))
@@ -105,7 +121,28 @@ class Transaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class SecurityLog(Base):
+    """Güvenlik denetim kaydı. IP adresi açık tutulmaz; anahtarlı özeti saklanır."""
+    __tablename__ = "security_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event: Mapped[str] = mapped_column(String(40), index=True)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    username: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 KIND_LABELS = {"ALIS": "Alış", "SATIS": "Satış", "DOVIZ_TAKASI": "Döviz Takası"}
+
+# Denetim kaydı olay türleri ve görünen etiketleri
+SECURITY_EVENTS = {
+    "PIN_HATALI": "Hatalı PIN denemesi",
+    "HESAP_KILITLENDI": "Hesap geçici olarak kilitlendi",
+    "HIZ_SINIRI_ASILDI": "İstek hız sınırı aşıldı",
+    "YUKSEK_TUTARLI_ISLEM": "Yüksek tutarlı işlem",
+    "BOT_ENGELLENDI": "Otomatik (bot) kayıt girişimi engellendi",
+}
 
 
 PIN_RULE = "PIN 4–6 haneli olmalı ve yalnızca rakamlardan oluşmalıdır."
@@ -150,6 +187,20 @@ class PortfolioService:
         self.fx_provider = fx_provider
         self._failed_logins: dict[str, list[float]] = {}
         self._login_lock = threading.Lock()
+        # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
+        # PostgreSQL'de satır kilitleri (FOR UPDATE) eşzamanlılığı korur; ek süreç kilidi gerekmez.
+        self._write_lock: threading.RLock | None = threading.RLock() if url.startswith("sqlite") else None
+
+    @contextmanager
+    def _write_tx(self) -> Iterator[Session]:
+        """Atomik yazma işlemi: kilit + tek transaction. Bakiye kontrolleri yalnızca bunun içinde yapılır."""
+        if self._write_lock is None:
+            with self.SessionLocal.begin() as session:
+                yield session
+            return
+        with self._write_lock:
+            with self.SessionLocal.begin() as session:
+                yield session
 
     def _migrate(self) -> None:
         inspector = inspect(self.engine)
@@ -202,17 +253,23 @@ class PortfolioService:
     # ---------------------------------------------------------------- kullanıcılar
     def create_user(self, username: str, display_name: str | None = None, pin: str | None = None) -> dict[str, Any]:
         """Yeni hesap açar; güvenlik gereği PIN zorunludur (PBKDF2-SHA256 özeti saklanır)."""
-        username = (username or "").strip().lower()
-        if not (3 <= len(username) <= 50) or not all(c.isalnum() or c in "._-" for c in username):
-            raise PortfolioError("Kullanıcı adı 3-50 karakter olmalı ve yalnızca harf, rakam, nokta, tire veya alt çizgi içermelidir.")
+        username = (username or "").strip()
+        if not is_valid_username(username):
+            raise PortfolioError(USERNAME_RULE, 422)
+        username = username.lower()
+        display_name = (display_name or "").strip() or username
+        if len(display_name) > 100 or not is_safe_text(display_name):
+            raise PortfolioError(DISPLAY_NAME_RULE, 422)
         if not pin:
             raise PortfolioError(PIN_REQUIRED, 422)
         if not is_valid_pin(pin):
             raise PortfolioError(PIN_RULE, 422)
-        with self.SessionLocal.begin() as session:
+        if is_weak_pin(pin):
+            raise PortfolioError(WEAK_PIN_RULE, 422)
+        with self._write_tx() as session:
             user = User(
                 username=username,
-                display_name=(display_name or username).strip()[:100],
+                display_name=display_name,
                 try_balance=_money(settings.initial_try_balance),
                 usd_balance=_money(settings.initial_usd_balance),
                 pin_hash=hash_pin(pin),
@@ -241,11 +298,18 @@ class PortfolioService:
                 remaining = max(1, int((window - (time.time() - attempts[0])) // 60) + 1)
                 raise PortfolioError(f"Çok sayıda hatalı PIN denemesi yapıldı. Lütfen {remaining} dakika sonra tekrar deneyin.", 429)
 
-    def _record_failure(self, username: str) -> None:
+    def _record_failure(self, username: str, ip: str | None = None, user_id: int | None = None) -> None:
+        window = settings.pin_lock_minutes * 60
         with self._login_lock:
-            self._failed_logins.setdefault(username, []).append(time.time())
+            attempts = [t for t in self._failed_logins.get(username, []) if time.time() - t < window] + [time.time()]
+            self._failed_logins[username] = attempts
+            locked = len(attempts) == settings.pin_max_attempts
+        self.log_event("PIN_HATALI", ip=ip, user_id=user_id, username=username, detail=f"{len(attempts)}. hatalı deneme")
+        if locked:
+            self.log_event("HESAP_KILITLENDI", ip=ip, user_id=user_id, username=username,
+                           detail=f"{settings.pin_max_attempts} hatalı deneme sonrası {settings.pin_lock_minutes} dk kilit")
 
-    def authenticate(self, username: str, pin: str | None = None) -> dict[str, Any]:
+    def authenticate(self, username: str, pin: str | None = None, ip: str | None = None) -> dict[str, Any]:
         """PIN tanımlı hesaplarda PIN doğrular; PIN tanımsız (eski) hesaplar yalnızca kullanıcı adıyla giriş yapar."""
         username = (username or "").strip().lower()
         self._check_lock(username)
@@ -257,21 +321,35 @@ class PortfolioService:
                 if not pin:
                     raise PortfolioError("Bu hesap PIN ile korunuyor. Lütfen PIN kodunuzu girin.", 401)
                 if not verify_pin(pin, user.pin_hash):
-                    self._record_failure(username)
+                    self._record_failure(username, ip, user.id)
                     raise PortfolioError("PIN hatalı. Lütfen tekrar deneyin.", 401)
             with self._login_lock:
                 self._failed_logins.pop(username, None)
             return self._user_dict(user)
 
-    def set_pin(self, user_id: int, pin: str, current_pin: str | None = None) -> dict[str, Any]:
+    def set_pin(self, user_id: int, pin: str, current_pin: str | None = None, ip: str | None = None) -> dict[str, Any]:
         if not is_valid_pin(pin):
             raise PortfolioError(PIN_RULE, 422)
-        with self.SessionLocal.begin() as session:
+        if is_weak_pin(pin):
+            raise PortfolioError(WEAK_PIN_RULE, 422)
+        failed_username: str | None = None
+        try:
+            return self._set_pin_tx(user_id, pin, current_pin)
+        except PortfolioError as exc:
+            if exc.status_code == 401:
+                with self.SessionLocal() as session:
+                    user = session.get(User, user_id)
+                    failed_username = user.username if user else None
+                if failed_username:
+                    self._record_failure(failed_username, ip, user_id)
+            raise
+
+    def _set_pin_tx(self, user_id: int, pin: str, current_pin: str | None) -> dict[str, Any]:
+        with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             if user.pin_hash:
                 self._check_lock(user.username)
                 if not current_pin or not verify_pin(current_pin, user.pin_hash):
-                    self._record_failure(user.username)
                     raise PortfolioError("Mevcut PIN hatalı.", 401)
             user.pin_hash = hash_pin(pin)
             return self._user_dict(user)
@@ -293,7 +371,7 @@ class PortfolioService:
             return [self._user_dict(u) for u in session.scalars(select(User).order_by(User.id))]
 
     # ---------------------------------------------------------------- döviz takası
-    def fx_swap(self, user_id: int, from_currency: str, amount: Any) -> dict[str, Any]:
+    def fx_swap(self, user_id: int, from_currency: str, amount: Any, ip: str | None = None) -> dict[str, Any]:
         from_currency = (from_currency or "").upper()
         if from_currency not in CURRENCIES:
             raise PortfolioError("Kaynak para birimi TRY veya USD olmalıdır.")
@@ -302,11 +380,11 @@ class PortfolioService:
             raise PortfolioError("Takas tutarı sıfırdan büyük olmalıdır.")
         rate = self._rate()
         to_currency = "USD" if from_currency == "TRY" else "TRY"
-        with self.SessionLocal.begin() as session:
+        with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             self._fx_swap_locked(session, user, from_currency, amount, rate)
             received = _d(session.info.pop("last_fx_received"))
-            return {
+            result = {
                 "message": f"{_fmt(amount)} {from_currency} karşılığında {_fmt(received)} {to_currency} hesabınıza aktarıldı.",
                 "from_currency": from_currency,
                 "to_currency": to_currency,
@@ -315,6 +393,8 @@ class PortfolioService:
                 "rate": float(rate),
                 "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
             }
+        self._audit_value(user_id, "Döviz takası", amount, from_currency, rate, ip)
+        return result
 
     def _fx_swap_locked(self, session: Session, user: User, from_currency: str, amount: Decimal, rate: Decimal) -> Decimal:
         spread = settings.fx_spread
@@ -336,19 +416,21 @@ class PortfolioService:
         return received
 
     # ---------------------------------------------------------------- alım / satım
-    def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None) -> dict[str, Any]:
+    def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None, ip: str | None = None) -> dict[str, Any]:
         price, currency = self._price(symbol)
         qty = self._resolve_quantity(price, quantity, amount)
-        with self.SessionLocal.begin() as session:
+        with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             holding = self._buy_locked(session, user, symbol, qty, price, currency)
             cost = _money(qty * price)
-            return {
+            result = {
                 "message": f"{symbol} için {_fmt_qty(qty)} lot alım işlemi gerçekleşti. Toplam tutar: {_fmt(cost)} {currency}.",
                 "symbol": symbol, "quantity": float(qty), "price": float(price), "total": float(cost), "currency": currency,
                 "holding": {"quantity": float(holding.quantity), "avg_cost": float(holding.avg_cost)},
                 "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
             }
+        self._audit_value(user_id, f"{symbol} alımı", cost, currency, None, ip)
+        return result
 
     @staticmethod
     def _resolve_quantity(price: Decimal, quantity: Any, amount: Any) -> Decimal:
@@ -382,9 +464,9 @@ class PortfolioService:
         session.flush()
         return holding
 
-    def sell(self, user_id: int, symbol: str, quantity: Any = None, sell_all: bool = False) -> dict[str, Any]:
+    def sell(self, user_id: int, symbol: str, quantity: Any = None, sell_all: bool = False, ip: str | None = None) -> dict[str, Any]:
         price, currency = self._price(symbol)
-        with self.SessionLocal.begin() as session:
+        with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             holding = session.execute(
                 select(Holding).where(Holding.user_id == user.id, Holding.symbol == symbol).with_for_update()
@@ -408,13 +490,15 @@ class PortfolioService:
                 session.delete(holding)
             session.add(Transaction(user_id=user.id, kind="SATIS", symbol=symbol, currency=currency, quantity=qty,
                                     price=price, amount=proceeds, realized_pnl=pnl))
-            result = "kâr" if pnl >= 0 else "zarar"
-            return {
-                "message": f"{symbol} için {_fmt_qty(qty)} lot satış işlemi gerçekleşti. Gerçekleşen {result}: {_fmt(abs(pnl))} {currency}.",
+            outcome = "kâr" if pnl >= 0 else "zarar"
+            result = {
+                "message": f"{symbol} için {_fmt_qty(qty)} lot satış işlemi gerçekleşti. Gerçekleşen {outcome}: {_fmt(abs(pnl))} {currency}.",
                 "symbol": symbol, "quantity": float(qty), "price": float(price), "total": float(proceeds),
                 "currency": currency, "realized_pnl": float(pnl), "remaining_quantity": float(max(remaining, Decimal(0))),
                 "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
             }
+        self._audit_value(user_id, f"{symbol} satışı", proceeds, currency, None, ip)
+        return result
 
     # ---------------------------------------------------------------- değerleme
     def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal]) -> dict[str, Any]:
@@ -483,7 +567,7 @@ class PortfolioService:
         return rows[:limit]
 
     # ---------------------------------------------------------------- portföy kopyalama
-    def copy_portfolio(self, follower_id: int, leader_id: int | None = None) -> dict[str, Any]:
+    def copy_portfolio(self, follower_id: int, leader_id: int | None = None, ip: str | None = None) -> dict[str, Any]:
         """Liderin varlık ağırlıklarını takipçinin nakit gücüyle orantılı olarak kopyalar (tek işlem, atomik)."""
         if leader_id is None:
             board = self.leaderboard(limit=2)
@@ -496,7 +580,7 @@ class PortfolioService:
 
         rate = self._rate()
         cache: dict[str, Decimal] = {}
-        with self.SessionLocal.begin() as session:
+        with self._write_tx() as session:
             # Kilit sırası sabit (küçük id önce) — kilitlenme (deadlock) önlenir
             for uid in sorted((follower_id, leader_id)):
                 self._locked_user(session, uid)
@@ -541,12 +625,48 @@ class PortfolioService:
 
             if not executed:
                 raise PortfolioError("Bakiyeniz kopyalama için yeterli değil; hiçbir işlem gerçekleştirilemedi.")
-            return {
+            result = {
                 "message": f"{leader.display_name} adlı yatırımcının portföyü başarıyla kopyalandı ({len(executed)} varlık).",
                 "leader": {"user_id": leader.id, "username": leader.username, "display_name": leader.display_name},
                 "executed": executed,
                 "balances": {"TRY": float(follower.try_balance), "USD": float(follower.usd_balance)},
             }
+        total_try = sum(_d(e["quantity"]) * _d(e["price"]) * (rate if e["currency"] == "USD" else 1) for e in executed)
+        self._audit_value(follower_id, "Portföy kopyalama", total_try, "TRY", rate, ip)
+        return result
+
+    # ---------------------------------------------------------------- güvenlik denetim kaydı
+    def log_event(self, event: str, ip: str | None = None, user_id: int | None = None, username: str | None = None,
+                  detail: str | None = None) -> None:
+        """Denetim kaydı yazar; kayıt hatası asıl isteği asla bozmaz."""
+        ip_hash = hash_ip(ip)
+        logger.warning("GÜVENLİK %s ip=%s kullanıcı=%s %s", event, ip_hash, username or user_id or "-", detail or "")
+        try:
+            with self._write_tx() as session:
+                session.add(SecurityLog(event=event, ip_hash=ip_hash, user_id=user_id,
+                                        username=(username or None) and username[:50], detail=(detail or None) and detail[:255]))
+        except Exception as exc:  # pragma: no cover - altyapı hatası
+            logger.error("Güvenlik kaydı yazılamadı: %s", exc)
+
+    def _audit_value(self, user_id: int, what: str, amount: Decimal, currency: str, rate: Decimal | None, ip: str | None) -> None:
+        try:
+            value_try = _d(amount) if currency == "TRY" else _d(amount) * (rate or self._rate())
+        except PortfolioError:
+            return
+        if value_try >= settings.audit_high_value_try:
+            self.log_event("YUKSEK_TUTARLI_ISLEM", ip=ip, user_id=user_id,
+                           detail=f"{what}: {_fmt(_d(amount))} {currency} (≈ {_fmt(value_try)} TRY)")
+
+    def security_logs(self, limit: int = 100, event: str | None = None) -> list[dict[str, Any]]:
+        with self.SessionLocal() as session:
+            query = select(SecurityLog).order_by(SecurityLog.created_at.desc(), SecurityLog.id.desc()).limit(limit)
+            if event:
+                query = query.where(SecurityLog.event == event)
+            return [{
+                "id": r.id, "event": r.event, "event_label": SECURITY_EVENTS.get(r.event, r.event), "ip_hash": r.ip_hash,
+                "user_id": r.user_id, "username": r.username, "detail": r.detail,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            } for r in session.scalars(query)]
 
     # ---------------------------------------------------------------- işlem geçmişi
     def transactions(self, user_id: int, limit: int = 50) -> list[dict[str, Any]]:
