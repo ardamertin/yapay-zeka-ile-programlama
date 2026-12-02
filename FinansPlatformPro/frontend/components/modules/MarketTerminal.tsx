@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BrainCircuit, CandlestickChart, Gauge, Search, ShoppingCart, Sparkles, TriangleAlert } from "lucide-react";
 import { useApp } from "../AppContext";
-import { Card, DecisionBadge, Disclaimer, Empty, ErrorNote, Loading, Stat } from "../ui";
+import { Card, DecisionBadge, Disclaimer, Empty, ErrorNote, Loading, Skeleton, SkeletonLines, Stat } from "../ui";
 import { CandleChart, type Overlays } from "../charts/CandleChart";
 import { RiskConeChart } from "../charts/RiskConeChart";
 import { NewsSentimentCard } from "../NewsSentimentCard";
@@ -149,7 +149,7 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
         </div>
 
         {chart.loading && !chart.data ? (
-          <Loading text="Grafik verisi yükleniyor…" className="h-[460px]" />
+          <Skeleton className="h-[460px] w-full" />
         ) : chart.error && !chart.data ? (
           <ErrorNote text={chart.error} onRetry={chart.reload} />
         ) : chart.data ? (
@@ -251,11 +251,18 @@ function TickerSearch({ onPick }: { onPick: (a: { symbol: string; name: string }
 }
 
 function XaiPanel({ symbol }: { symbol: string }) {
-  const { data, error, loading, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
+  const { data, error, loading, refreshing, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
+  const pending = Boolean(data?.sentiment_pending);
+  // Haber duygusu sunucuda arka planda hesaplanıyor: birkaç saniye sonra kararı sessizce güncelle.
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(reload, 6000);
+    return () => clearTimeout(t);
+  }, [pending, reload, data]);
   return (
     <Card title="XAI Karar Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />}>
       {loading ? (
-        <Loading text="Yapay zekâ kararı hesaplanıyor…" />
+        <SkeletonLines lines={5} label="Yapay zekâ kararı hesaplanıyor…" />
       ) : error ? (
         <ErrorNote text={error} onRetry={reload} />
       ) : data ? (
@@ -276,6 +283,12 @@ function XaiPanel({ symbol }: { symbol: string }) {
               <p className="mt-1.5 text-[11px] text-slate-500">Bileşik skor: {num(data.composite_score, 2)} (−1 ile +1 arası)</p>
             </div>
           </div>
+          {pending && (
+            <p className="mb-3 flex items-center gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-[11px] text-blue-200">
+              <span className="size-1.5 animate-pulse rounded-full bg-electric" />
+              Haber duygusu analizi arka planda hazırlanıyor; birkaç saniye içinde karara eklenecek{refreshing ? "…" : "."}
+            </p>
+          )}
           <ul className="space-y-3">
             {data.breakdown.map((b) => (
               <li key={b.key}>
@@ -328,7 +341,13 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
       }
     >
       {loading ? (
-        <Loading text={`${num(1000, 0)} senaryo simüle ediliyor…`} />
+        <div className="space-y-3">
+          <Skeleton className="h-[220px] w-full" />
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
+          </div>
+          <span className="sr-only">{num(1000, 0)} senaryo simüle ediliyor…</span>
+        </div>
       ) : error ? (
         <ErrorNote text={error} onRetry={reload} />
       ) : data ? (

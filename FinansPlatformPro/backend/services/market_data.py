@@ -11,6 +11,9 @@ import numpy as np
 import pandas as pd
 from cachetools import TTLCache
 
+from concurrent.futures import TimeoutError as FutureTimeout
+
+from backend.core.cache import SWRCache, submit_io
 from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -114,15 +117,23 @@ class MarketDataError(Exception):
 
 # --------------------------------------------------------------------------- önbellek
 _lock = threading.RLock()
-_history_cache: TTLCache = TTLCache(maxsize=1024, ttl=settings.history_cache_ttl)
-_quote_cache: TTLCache = TTLCache(maxsize=2048, ttl=settings.quote_cache_ttl)
+# Fiyat verisi: bayatsa eski veri anında döner, yenileme arka planda yapılır (stale-while-revalidate)
+_history_cache = SWRCache(ttl=settings.history_cache_ttl, maxsize=1024, name="fiyat geçmişi")
+_quote_cache = SWRCache(ttl=settings.quote_cache_ttl, maxsize=2048, name="anlık fiyat")
 _search_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.search_cache_ttl)
-_stale_history: dict[tuple, pd.DataFrame] = {}  # API limiti / ağ hatasında son başarılı veri
+_stale_history: dict[tuple, pd.DataFrame] = {}
+# Yahoo'ya aynı anda en fazla N indirme: ani patlama hız kısıtlamasına (boş yanıt / zaman aşımı) yol açar
+_download_slots = threading.BoundedSemaphore(max(1, settings.max_parallel_downloads))
+# Günlük veride tek indirme (2 yıl) tüm kısa dönemleri besler; dönemler yerelde kesilir
+BASE_DAILY_PERIOD = "2y"
+_SLICEABLE_PERIODS = {"5d", "1mo", "3mo", "6mo", "1y", "ytd"}
+_slice_memo: dict[tuple, tuple[int, pd.DataFrame]] = {}  # API limiti / ağ hatasında son başarılı veri
 _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="piyasa")
 
 
 def clear_cache() -> None:
     with _lock:
+        _slice_memo.clear()
         _history_cache.clear()
         _quote_cache.clear()
         _search_cache.clear()
@@ -190,7 +201,9 @@ def _download(symbol: str, period: str, interval: str) -> pd.DataFrame:
     import yfinance as yf
 
     ticker = yf.Ticker(symbol)
-    df = ticker.history(period=period, interval=interval, auto_adjust=False, actions=False)
+    # İç zaman aşımı geniştir: sağlayıcının ilk oturum kurulumu ~10 sn sürebilir ve kısa iç süre boş veriyle sonuçlanır.
+    # Kullanıcının bekleme süresi `_fetch_raw` içindeki dış sınırla (EXTERNAL_TIMEOUT) korunur.
+    df = ticker.history(period=period, interval=interval, auto_adjust=False, actions=False, timeout=30)
     try:
         currency = (ticker.history_metadata or {}).get("currency")
         if currency:
@@ -227,13 +240,86 @@ def get_history(symbol: str, period: str = "1y", interval: str = "1d") -> pd.Dat
     symbol = normalize_symbol(symbol)
     _validate(period, interval)
     key = (symbol, period, interval)
-    with _lock:
-        cached = _history_cache.get(key)
-    if cached is not None:
-        return cached
+    if interval == "1d" and period in _SLICEABLE_PERIODS:
+        return _history_cache.get(key, lambda: _sliced_history(symbol, period, key))
+    return _history_cache.get(key, lambda: _load_history(symbol, period, interval, key))
 
+
+def _slice_period(df: pd.DataFrame, period: str) -> pd.DataFrame:
+    if df.empty:
+        return df
+    last = df.index[-1]
+    if period == "5d":
+        out = df.iloc[-5:]
+    elif period == "ytd":
+        out = df[df.index >= pd.Timestamp(year=last.year, month=1, day=1)]
+    else:
+        months = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12}[period]
+        out = df[df.index > last - pd.DateOffset(months=months)]
+    out = out.copy()
+    out.attrs = dict(df.attrs)
+    return out
+
+
+def _sliced_history(symbol: str, period: str, key: tuple) -> pd.DataFrame:
+    """Kısa dönemler 2 yıllık tek indirmeden türetilir (sembol başına tek istek)."""
+    base = get_history(symbol, BASE_DAILY_PERIOD, "1d")
+    with _lock:
+        memo = _slice_memo.get(key)
+    if memo is not None and memo[0] == id(base):  # taban veri değişmediyse aynı dilim nesnesi korunur
+        return memo[1]
+    out = _slice_period(base, period)
+    with _lock:
+        _slice_memo[key] = (id(base), out)
+    return out
+
+
+def _fetch_raw(symbol: str, period: str, interval: str, key: tuple, timeout: float | None = None) -> pd.DataFrame:
+    """Eşzamanlılık sınırı + zaman aşımı. Zaman aşımına uğrayan indirme geç tamamlanırsa sonuç yine önbelleğe yazılır."""
+    limit = timeout or settings.external_timeout
+    with _download_slots:
+        future = submit_io(lambda: _download(symbol, period, interval))
+        try:
+            return future.result(timeout=limit)
+        except FutureTimeout:
+            future.add_done_callback(lambda f: _store_late_result(f, key))
+            raise TimeoutError(f"Dış kaynak {limit:g} sn içinde yanıt vermedi.") from None
+
+
+def prime(symbol: str = "USDTRY=X", timeout: float = 30.0) -> bool:
+    """Veri sağlayıcısının ilk isteği (oturum çerezi kurulumu) birkaç saniye sürebilir. Önyükleme bunu tek ve
+    uzun süreli bir istekle yapar; sonraki istekler hızlı olur. Kullanıcı istekleri bu süreyi beklemez."""
+    key = (symbol, BASE_DAILY_PERIOD, "1d")
     try:
-        df = _gram_altin_history(period, interval) if symbol == GRAM_ALTIN else _clean_frame(_download(symbol, period, interval))
+        df = _clean_frame(_fetch_raw(symbol, BASE_DAILY_PERIOD, "1d", key, timeout=timeout))
+    except Exception as exc:
+        logger.warning("Veri sağlayıcısı hazırlığı başarısız: %s", exc)
+        return False
+    if df.empty:
+        return False
+    _history_cache.set(key, df)
+    with _lock:
+        _stale_history[key] = df
+    return True
+
+
+def _store_late_result(future, key: tuple) -> None:
+    try:
+        df = _clean_frame(future.result())
+    except Exception:
+        return
+    if not df.empty:
+        _history_cache.set(key, df)
+        with _lock:
+            _stale_history[key] = df
+
+
+def _load_history(symbol: str, period: str, interval: str, key: tuple) -> pd.DataFrame:
+    try:
+        if symbol == GRAM_ALTIN:
+            df = _gram_altin_history(period, interval)
+        else:  # yavaşlayan tek bir kaynak tüm sayfayı bekletmesin
+            df = _clean_frame(_fetch_raw(symbol, period, interval, key))
     except MarketDataError:
         raise
     except Exception as exc:
@@ -250,7 +336,6 @@ def get_history(symbol: str, period: str = "1y", interval: str = "1d") -> pd.Dat
         raise MarketDataError(f"'{symbol}' sembolü için veri bulunamadı.", 404)
 
     with _lock:
-        _history_cache[key] = df
         _stale_history[key] = df
     return df
 
@@ -340,14 +425,7 @@ def _quote_from_frame(symbol: str, df: pd.DataFrame) -> dict[str, Any]:
 
 def get_quote(symbol: str) -> dict[str, Any]:
     symbol = normalize_symbol(symbol)
-    with _lock:
-        cached = _quote_cache.get(symbol)
-    if cached is not None:
-        return cached
-    quote = _quote_from_frame(symbol, get_history(symbol, "5d", "1d"))
-    with _lock:
-        _quote_cache[symbol] = quote
-    return quote
+    return _quote_cache.get(symbol, lambda: _quote_from_frame(symbol, get_history(symbol, "5d", "1d")))
 
 
 def get_quotes(symbols: list[str]) -> list[dict[str, Any]]:
@@ -391,7 +469,7 @@ def _tr_fold(text: str) -> str:
 def _remote_search(query: str, limit: int) -> list[dict[str, str]]:
     import yfinance as yf
 
-    results = yf.Search(query, max_results=limit, news_count=0).quotes or []
+    results = yf.Search(query, max_results=limit, news_count=0, timeout=int(settings.external_timeout)).quotes or []
     return [
         {
             "symbol": q.get("symbol", ""),

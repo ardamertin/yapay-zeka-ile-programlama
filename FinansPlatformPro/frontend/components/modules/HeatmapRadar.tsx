@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { ArrowUpRight, LayoutGrid, Radar as RadarIcon, RefreshCw } from "lucide-react";
 import { useApp } from "../AppContext";
-import { Card, DecisionBadge, Disclaimer, ErrorNote, Loading } from "../ui";
+import { Card, DecisionBadge, Disclaimer, ErrorNote, Loading, Skeleton } from "../ui";
 import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
@@ -101,7 +101,14 @@ function Legend() {
 
 function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: string }) => void }) {
   // Tüm katalog tek istekte sunucuda taranır (IP başına AI hız sınırına takılmamak için).
-  const { data, error, loading, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
+  const { data, error, loading, refreshing, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
+  // Haber duyguları sunucuda hazırlanırken geçici sonuç gösterilir; hazır olunca radar sessizce güncellenir.
+  const pending = Boolean(data?.sentiment_pending);
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(reload, 10_000);
+    return () => clearTimeout(t);
+  }, [pending, reload, data]);
   const top = data?.rankings ?? [];
 
   return (
@@ -115,14 +122,16 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
               Taranan: {data.scored}/{data.scanned} varlık
             </span>
           )}
-          <button className="btn-ghost px-2 py-1 text-xs" disabled={loading} onClick={reload}>
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Yeniden tara
+          <button className="btn-ghost px-2 py-1 text-xs" disabled={loading || refreshing} onClick={reload}>
+            <RefreshCw className={`size-3.5 ${loading || refreshing ? "animate-spin" : ""}`} /> Yeniden tara
           </button>
         </div>
       }
     >
       {loading && !data ? (
-        <Loading text="Yapay zekâ tüm varlıkları puanlıyor…" />
+        <div className="space-y-2" role="status" aria-label="Yapay zekâ tüm varlıkları puanlıyor…">
+          {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
+        </div>
       ) : error && !data ? (
         <ErrorNote text={error} onRetry={reload} />
       ) : top.length === 0 ? (
@@ -171,7 +180,10 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] text-slate-500">{data?.note}</p>
+          <p className="mt-2 text-[11px] text-slate-500">
+            {data?.note}
+            {pending && " Haber duygusu etkenleri arka planda ekleniyor; sıralama birkaç saniye içinde güncellenecek."}
+          </p>
           <Disclaimer text={data?.disclaimer} />
         </div>
       )}

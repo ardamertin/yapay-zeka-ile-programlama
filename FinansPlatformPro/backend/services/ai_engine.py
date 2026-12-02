@@ -6,9 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
-from sklearn.covariance import LedoitWolf
-from sklearn.ensemble import IsolationForest
+# scikit-learn ve SciPy yalnızca kullanıldıkları fonksiyonlarda yüklenir: sunucunun soğuk açılışı ~5 sn kısalır.
 
 from backend.core.config import DISCLAIMER, settings
 
@@ -194,6 +192,8 @@ def detect_anomalies(df: pd.DataFrame, contamination: float = 0.03, time_format=
         raise AIEngineError("Anomali tespiti için yeterli temiz veri yok.")
 
     z = (feats - feats.mean()) / feats.std(ddof=0).replace(0, 1)
+    from sklearn.ensemble import IsolationForest
+
     model = IsolationForest(n_estimators=200, contamination=contamination, random_state=42)
     labels = model.fit_predict(z.to_numpy())
     scores = -model.score_samples(z.to_numpy())
@@ -412,6 +412,9 @@ def optimize_portfolio(
 
     rets = np.log(prices).diff().dropna()
     mu = rets.mean().to_numpy() * TRADING_DAYS
+    from scipy.optimize import minimize
+    from sklearn.covariance import LedoitWolf
+
     cov = LedoitWolf().fit(rets.to_numpy()).covariance_ * TRADING_DAYS
     profile = RISK_PROFILES[risk_profile]
     lam = profile["risk_aversion"]

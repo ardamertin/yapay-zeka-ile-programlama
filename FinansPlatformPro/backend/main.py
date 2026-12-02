@@ -4,13 +4,12 @@ from __future__ import annotations
 import hmac
 import logging
 import os
-import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Callable, Literal
 
 import pandas as pd
-from cachetools import TTLCache
 from fastapi import Depends, FastAPI, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.core.cache import SWRCache, submit_background
 from backend.core.config import APP_NAME, settings
 from backend.core.rate_limit import (
     AuthGateMiddleware, BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter,
@@ -55,6 +55,8 @@ async def lifespan(app: FastAPI):
         logger.warning("SECRET_KEY tanımlı değil; geçici anahtar üretildi. Üretimde sabit bir SECRET_KEY verin.")
     if "*" in settings.cors_origins:
         logger.warning("ALLOWED_ORIGINS='*' — tüm kaynaklara izin veriliyor. Üretimde yalnızca ön yüz adresinizi tanımlayın.")
+    if settings.warmup_enabled:  # sunucu açılışını bloklamadan arka planda önyükleme
+        submit_background(warm_up)
     yield
 
 
@@ -92,18 +94,14 @@ def authorize_user(request: Request, user_id: int = Path(...),
     return user_id
 
 
-_ai_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.ai_cache_ttl)
-_ai_lock = threading.Lock()
+# Yapay zekâ sonuçları 5 dk taze; sonrasında eski sonuç anında döner, yeniden hesaplama arka planda yapılır.
+_ai_cache = SWRCache(ttl=settings.ai_cache_ttl, maxsize=1024, name="yapay zekâ")
+# Haber duygusu henüz hazır değilken üretilen geçici XAI sonuçları kısa süre tutulur.
+_ai_pending_cache = SWRCache(ttl=15, max_stale=15, maxsize=256, name="geçici yapay zekâ")
 
 
 def cached_ai(key: tuple, compute: Callable[[], Any]) -> Any:
-    with _ai_lock:
-        if key in _ai_cache:
-            return _ai_cache[key]
-    value = compute()
-    with _ai_lock:
-        _ai_cache[key] = value
-    return value
+    return _ai_cache.get(key, compute)
 
 
 # --------------------------------------------------------------------------- uygulama
@@ -430,25 +428,31 @@ def ai_anomalies(symbol: str, period: str = "1y", contamination: float = Query(d
     return cached_ai(("anomalies", sym, period, contamination), compute)
 
 
-def _safe_sentiment(sym: str) -> dict[str, Any] | None:
+def _ready_sentiment(sym: str) -> dict[str, Any] | None:
+    """Haber duygusunu beklemeden getirir: hazır değilse None döner ve hesaplama arka planda başlar."""
     try:
-        return sentiment_engine.get_sentiment(sym, market_data.asset_info(sym)["name"])
+        return sentiment_engine.peek_sentiment(sym, market_data.asset_info(sym)["name"])
     except Exception as exc:  # haber kaynağı hatası teknik kararı engellemez
         logger.info("Duygu analizi atlandı %s: %s", sym, exc)
         return None
 
 
 def _explain(sym: str, period: str = "1y", include_sentiment: bool = True) -> dict[str, Any]:
+    sentiment = _ready_sentiment(sym) if include_sentiment else None
+    pending = include_sentiment and sentiment is None
+
     def compute() -> dict[str, Any]:
         df = market_data.get_history(sym, period, "1d")
         currency = market_data.resolve_currency(sym, df)
         usdtry = _usdtry_close(period) if currency == "TRY" else None
-        sentiment = _safe_sentiment(sym) if include_sentiment else None
         result = ai_engine.explain_decision(df, currency, usdtry, sentiment)
         if sentiment is not None:
             result["sentiment"] = {k: sentiment[k] for k in ("score", "label", "article_count")}
+        result["sentiment_pending"] = pending  # haber duygusu birkaç saniye içinde karara eklenecek
         return {"symbol": sym, "name": market_data.asset_info(sym)["name"], "currency": currency, **result}
 
+    if pending:
+        return _ai_pending_cache.get(("explain", sym, period), compute)
     return cached_ai(("explain", sym, period, include_sentiment), compute)
 
 
@@ -463,8 +467,16 @@ _radar_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="radar")
 @app.get("/api/v1/ai/radar", tags=["Yapay Zekâ"])
 def ai_radar(limit: int = Query(default=5, ge=1, le=20)) -> dict[str, Any]:
     """Tüm katalog varlıklarını tek istekte XAI skoruyla tarar (AI Fırsat Radarı)."""
+    result = _radar()
+    return {**result, "rankings": result["rankings"][:limit]}
+
+
+def _radar() -> dict[str, Any]:
+    symbols = [a["symbol"] for cat in market_data.list_catalog().values() for a in cat["assets"]]
+    # Haber duyguları hazır değilse geçici sonuç kısa süre tutulur; hazır olunca tam sonuç 5 dk önbelleğe girer.
+    ready = all(_ready_sentiment(sym) is not None for sym in symbols)
+
     def compute() -> dict[str, Any]:
-        symbols = [a["symbol"] for cat in market_data.list_catalog().values() for a in cat["assets"]]
 
         def safe(sym: str) -> dict[str, Any] | None:
             try:
@@ -485,12 +497,44 @@ def ai_radar(limit: int = Query(default=5, ge=1, le=20)) -> dict[str, Any]:
                 "top_factor": {"label": lead["label"], "weight_pct": lead["weight_pct"]},
             })
         rows.sort(key=lambda r: (-r["ai_score"], r["symbol"]))
-        return {"scanned": len(symbols), "scored": len(rows), "rankings": rows,
+        return {"scanned": len(symbols), "scored": len(rows), "rankings": rows, "sentiment_pending": not ready,
                 "note": "AI Skoru, XAI bileşik skorunun 0–100 ölçeğine dönüştürülmüş hâlidir (50 = nötr).",
                 "disclaimer": ai_engine.DISCLAIMER}
 
-    result = cached_ai(("radar",), compute)
-    return {**result, "rankings": result["rankings"][:limit]}
+    return cached_ai(("radar",), compute) if ready else _ai_pending_cache.get(("radar",), compute)
+
+
+# --------------------------------------------------------------------------- arka plan önyükleme (warm-up)
+def warm_up() -> None:
+    """Popüler sembollerin fiyat, grafik, haber duygusu, XAI, anomali ve risk konisi sonuçlarını paralel olarak önbelleğe alır;
+    ardından ısı haritası ve AI radarını hazırlar. İlk kullanıcı soğuk önbellekle karşılaşmaz."""
+    started = time.monotonic()
+
+    def one(sym: str) -> None:
+        try:
+            sym = market_data.normalize_symbol(sym)
+            market_data.get_quote(sym)
+            market_data.get_chart(sym, "1y", "1d")
+            sentiment_engine.get_sentiment(sym, market_data.asset_info(sym)["name"])
+            _explain(sym)
+            # Terminal ekranının varsayılan istekleri (anomali + Monte Carlo risk konisi) de hazır olsun
+            ai_anomalies(sym, period="1y", contamination=0.03)
+            ai_forecast(sym, horizon=30, investment=10000, period="2y")
+        except Exception as exc:
+            logger.info("Önyükleme atlandı %s: %s", sym, exc)
+
+    # 1) Hazırlık: Yahoo oturum çerezi tek istekle alınır; ardından gelen paralel istekler kısıtlamaya takılmaz.
+    #    USD/TRY tüm TL varlıkların dolar bazlı değerlemesinde ortaktır.
+    market_data.prime("USDTRY=X", timeout=30)
+    # 2) Popüler semboller — sınırlı paralellik (indirmeler ayrıca küresel olarak sınırlandırılır)
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="onyukleme") as pool:
+        list(pool.map(one, settings.warmup_symbols))
+    for task in (market_data.get_market_overview, _radar):
+        try:
+            task()
+        except Exception as exc:
+            logger.info("Önyükleme adımı atlandı: %s", exc)
+    logger.info("Önyükleme tamamlandı (%.1f sn).", time.monotonic() - started)
 
 
 @app.get("/api/v1/ai/sentiment/{symbol}", tags=["Yapay Zekâ"])

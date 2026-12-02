@@ -5,6 +5,7 @@ import { CheckCircle2, Info, XCircle, X } from "lucide-react";
 import {
   api, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
 } from "@/lib/api";
+import { clearCache, readCache, writeCache } from "@/lib/cache";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -84,6 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     try {
       const p = await api<Portfolio>(`/api/v1/users/${current.id}/portfolio`);
+      writeCache("portfolio", p);
       setPortfolio(p);
       setUser(p.user);
       setPortfolioVersion((v) => v + 1);
@@ -107,6 +109,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setPortfolio(null);
     setAuthToken(null);
+    clearCache(); // önbelleğe alınmış kullanıcı verisi oturumla birlikte silinir
     try {
       localStorage.removeItem(USER_KEY);
       localStorage.removeItem(TOKEN_KEY);
@@ -125,14 +128,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     setAuthToken(token);
+    // Önceki oturumdan kalan portföy anında gösterilir; doğrulama ve güncel veri arkadan gelir.
+    const cached = readCache<Portfolio>("portfolio");
+    if (cached && String(cached.value.user.id) === stored) {
+      setUser(cached.value.user);
+      userRef.current = cached.value.user;
+      setPortfolio(cached.value);
+      setAuthReady(true);
+    }
     api<Portfolio>(`/api/v1/users/${stored}/portfolio`)
       .then((p) => {
         setUser(p.user);
         userRef.current = p.user;
         setPortfolio(p);
+        writeCache("portfolio", p);
       })
       .catch(() => {
         setAuthToken(null);
+        setUser(null);
+        userRef.current = null;
+        setPortfolio(null);
+        clearCache();
         try {
           localStorage.removeItem(USER_KEY);
           localStorage.removeItem(TOKEN_KEY);

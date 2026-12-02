@@ -80,3 +80,22 @@ export function Stat({ label, value, tone = "text-white", hint }: { label: strin
     </div>
   );
 }
+
+/** Veri gelene kadar içerik düzenini koruyan iskelet yükleyici. */
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div className={`animate-pulse rounded-md bg-line/70 ${className}`} aria-hidden="true" />;
+}
+
+export function SkeletonLines({ lines = 4, label = "Yükleniyor…" }: { lines?: number; label?: string }) {
+  return (
+    <div className="space-y-3" role="status" aria-label={label}>
+      {Array.from({ length: lines }, (_, i) => (
+        <div key={i} className="space-y-1.5">
+          <Skeleton className="h-3 w-1/3" />
+          <Skeleton className="h-2 w-full" />
+        </div>
+      ))}
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}

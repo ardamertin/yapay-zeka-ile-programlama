@@ -142,6 +142,8 @@ export interface Explain {
   summary: string;
   disclaimer: string;
   sentiment?: { score: number; label: SentimentLabel; article_count: number };
+  /** Haber duygusu sunucuda arka planda hesaplanıyor; karar birkaç saniye içinde güncellenecek. */
+  sentiment_pending?: boolean;
 }
 
 export type SentimentLabel = "Olumlu" | "Nötr" | "Olumsuz";
@@ -231,6 +233,7 @@ export interface Radar {
   scanned: number;
   scored: number;
   rankings: RadarRow[];
+  sentiment_pending?: boolean;
   note: string;
   disclaimer: string;
 }

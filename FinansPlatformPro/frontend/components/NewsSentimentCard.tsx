@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Newspaper, RefreshCw } from "lucide-react";
-import { Card, Disclaimer, Empty, ErrorNote, Loading } from "./ui";
+import { Card, Disclaimer, Empty, ErrorNote, Skeleton } from "./ui";
 import type { NewsArticle, Sentiment, SentimentLabel } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { num, relativeTime } from "@/lib/format";
@@ -79,7 +79,7 @@ function ArticleRow({ a }: { a: NewsArticle }) {
 }
 
 export function NewsSentimentCard({ symbol }: { symbol: string }) {
-  const { data, error, loading, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
+  const { data, error, loading, refreshing, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
 
   return (
     <Card
@@ -88,14 +88,32 @@ export function NewsSentimentCard({ symbol }: { symbol: string }) {
       action={
         <div className="flex items-center gap-3 text-xs text-slate-500">
           {data?.updated_at && <span>Güncelleme: {relativeTime(data.updated_at)}</span>}
-          <button className="btn-ghost px-2 py-1 text-xs" onClick={reload} disabled={loading}>
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Yenile
+          <button className="btn-ghost px-2 py-1 text-xs" onClick={reload} disabled={loading || refreshing}>
+            <RefreshCw className={`size-3.5 ${loading || refreshing ? "animate-spin" : ""}`} /> Yenile
           </button>
         </div>
       }
     >
       {loading && !data ? (
-        <Loading text="Haberler taranıyor ve duygu skoru hesaplanıyor…" />
+        <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]" role="status" aria-label="Haberler taranıyor ve duygu skoru hesaplanıyor…">
+          <div className="space-y-3">
+            <Skeleton className="mx-auto h-[120px] w-[200px] rounded-t-full" />
+            <Skeleton className="h-2 w-full" />
+            <Skeleton className="h-3 w-5/6" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+          <div className="space-y-3">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex gap-3">
+                <Skeleton className="h-5 w-14 shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-2 w-1/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       ) : error && !data ? (
         <ErrorNote text={error} onRetry={reload} />
       ) : data ? (

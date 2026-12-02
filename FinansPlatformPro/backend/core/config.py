@@ -77,10 +77,17 @@ class Settings:
 
     # Önbellek süreleri (saniye)
     quote_cache_ttl: int = int(os.getenv("QUOTE_CACHE_TTL", "60"))
-    history_cache_ttl: int = int(os.getenv("HISTORY_CACHE_TTL", "300"))
+    history_cache_ttl: int = int(os.getenv("HISTORY_CACHE_TTL", "60"))
     search_cache_ttl: int = int(os.getenv("SEARCH_CACHE_TTL", "3600"))
-    ai_cache_ttl: int = int(os.getenv("AI_CACHE_TTL", "600"))
-    news_cache_ttl: int = int(os.getenv("NEWS_CACHE_TTL", "900"))
+    ai_cache_ttl: int = int(os.getenv("AI_CACHE_TTL", "300"))
+    news_cache_ttl: int = int(os.getenv("NEWS_CACHE_TTL", "1800"))
+    # Önbellekler stale-while-revalidate çalışır: süre dolunca eski veri anında döner, yenileme arka planda yapılır.
+    external_timeout: float = float(os.getenv("EXTERNAL_TIMEOUT", "5"))  # yfinance / RSS / reCAPTCHA (sn)
+    # Yahoo'ya aynı anda gönderilecek en fazla indirme: ani istek patlaması hız kısıtlamasına (boş yanıt) yol açar
+    max_parallel_downloads: int = int(os.getenv("MAX_PARALLEL_DOWNLOADS", "4"))
+    warmup_enabled: bool = os.getenv("WARMUP_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
+    warmup_symbols: list[str] = field(default_factory=lambda: [s.strip() for s in os.getenv(
+        "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X").split(",") if s.strip()])
 
     # Haber yedek kaynağı: {query}, {hl}, {gl}, {ceid} yer tutuculu RSS adresi (boş bırakılırsa kapalı)
     news_rss_template: str = os.getenv("NEWS_RSS_TEMPLATE", DEFAULT_NEWS_RSS)

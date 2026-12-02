@@ -4,15 +4,14 @@ from __future__ import annotations
 import logging
 import math
 import re
-import threading
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote_plus
 
-from cachetools import TTLCache
 
+from backend.core.cache import SWRCache, call_with_timeout
 from backend.core.config import DISCLAIMER, settings
 
 logger = logging.getLogger(__name__)
@@ -222,7 +221,9 @@ def _fetch_news(symbol: str, name: str, limit: int) -> list[dict[str, Any]]:
     try:
         import yfinance as yf
 
-        for item in yf.Ticker(symbol).get_news(count=limit * 2) or []:
+        # yfinance haber çağrısının kendi zaman aşımı yok: en fazla EXTERNAL_TIMEOUT saniye beklenir
+        news = call_with_timeout(lambda: yf.Ticker(symbol).get_news(count=limit * 2), settings.external_timeout)
+        for item in news or []:
             parsed = parse_yf_item(item)
             if parsed and is_relevant(parsed, symbol, name):
                 articles.append(parsed)
@@ -237,7 +238,7 @@ def _fetch_news(symbol: str, name: str, limit: int) -> list[dict[str, Any]]:
             url = settings.news_rss_template.format(
                 query=quote_plus(query), hl="tr" if lang == "tr" else "en-US",
                 gl="TR" if lang == "tr" else "US", ceid="TR:tr" if lang == "tr" else "US:en")
-            resp = httpx.get(url, timeout=6.0, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (haber-okuyucu)"})
+            resp = httpx.get(url, timeout=settings.external_timeout, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (haber-okuyucu)"})
             resp.raise_for_status()
             articles.extend(parse_rss(resp.text))
         except Exception as exc:
@@ -246,13 +247,12 @@ def _fetch_news(symbol: str, name: str, limit: int) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- analiz
-_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.news_cache_ttl)
-_lock = threading.Lock()
+# Haber duygusu 30 dk taze sayılır; sonrasında eski sonuç anında döner, yenileme arka planda yapılır.
+_cache = SWRCache(ttl=settings.news_cache_ttl, maxsize=512, name="haber duygusu")
 
 
 def clear_cache() -> None:
-    with _lock:
-        _cache.clear()
+    _cache.clear()
 
 
 def _age_days(published_at: str | None, now: datetime) -> float | None:
@@ -342,10 +342,20 @@ def _top_terms(terms, n: int = 4) -> list[str]:
 
 def get_sentiment(symbol: str, name: str | None = None) -> dict[str, Any]:
     name = name or symbol
-    with _lock:
-        cached = _cache.get(symbol)
-    if cached is not None:
-        return cached
+    return _cache.get(symbol, lambda: _compute_sentiment(symbol, name))
+
+
+def peek_sentiment(symbol: str, name: str | None = None) -> dict[str, Any] | None:
+    """Beklemeden döner: önbellekte (taze ya da bayat) sonuç varsa onu verir; yoksa veya bayatsa
+    hesaplamayı arka planda başlatır. XAI kararı haber çekimini beklemesin diye kullanılır."""
+    name = name or symbol
+    cached = _cache.peek(symbol)
+    if cached is None or not _cache.is_fresh(symbol):
+        _cache.refresh_in_background(symbol, lambda: _compute_sentiment(symbol, name))
+    return cached
+
+
+def _compute_sentiment(symbol: str, name: str) -> dict[str, Any]:
     result = {
         "symbol": symbol,
         "name": name,
@@ -354,6 +364,4 @@ def get_sentiment(symbol: str, name: str | None = None) -> dict[str, Any]:
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "disclaimer": DISCLAIMER,
     }
-    with _lock:
-        _cache[symbol] = result
     return result

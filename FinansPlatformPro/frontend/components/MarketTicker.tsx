@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import { api, type Quote } from "@/lib/api";
 import { pct, price } from "@/lib/format";
+import { readCache, writeCache } from "@/lib/cache";
 
 const TICKER: { symbol: string; label: string }[] = [
   { symbol: "XU100.IS", label: "BIST 100" },
@@ -19,28 +20,34 @@ const TICKER: { symbol: string; label: string }[] = [
 const REFRESH_MS = 30_000;
 
 export function MarketTicker() {
-  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [quotes, setQuotes] = useState<Record<string, Quote>>(() => readCache<Record<string, Quote>>("ticker")?.value ?? {});
   const [flash, setFlash] = useState<Record<string, "up" | "down">>({});
   const prev = useRef<Record<string, number>>({});
 
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      const results = await Promise.allSettled(TICKER.map((t) => api<Quote>(`/api/v1/market/quote/${encodeURIComponent(t.symbol)}`)));
-      if (!alive) return;
-      const next: Record<string, Quote> = {};
-      const flashes: Record<string, "up" | "down"> = {};
-      results.forEach((r, i) => {
-        if (r.status !== "fulfilled") return;
-        const q = r.value;
-        const sym = TICKER[i].symbol;
-        next[sym] = q;
-        const before = prev.current[sym];
-        if (before != null && q.price != null && q.price !== before) flashes[sym] = q.price > before ? "up" : "down";
-        if (q.price != null) prev.current[sym] = q.price;
+    // Her sembol bağımsız istenir: yavaş bir kaynak diğerlerinin şeride düşmesini bekletmez.
+    const load = () => {
+      TICKER.forEach(({ symbol }) => {
+        api<Quote>(`/api/v1/market/quote/${encodeURIComponent(symbol)}`)
+          .then((q) => {
+            if (!alive) return;
+            const before = prev.current[symbol];
+            if (before != null && q.price != null && q.price !== before) {
+              const dir = q.price > before ? "up" : "down";
+              setFlash((f) => ({ ...f, [symbol]: dir }));
+            }
+            if (q.price != null) prev.current[symbol] = q.price;
+            setQuotes((old) => {
+              const merged = { ...old, [symbol]: q };
+              writeCache("ticker", merged);
+              return merged;
+            });
+          })
+          .catch(() => {
+            /* tek sembol hatası şeridi etkilemez */
+          });
       });
-      setQuotes((old) => ({ ...old, ...next }));
-      setFlash(flashes);
     };
     void load();
     const t = setInterval(load, REFRESH_MS);

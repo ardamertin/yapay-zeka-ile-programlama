@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import zlib
 from decimal import Decimal
 
@@ -9,7 +10,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+os.environ.setdefault("WARMUP_ENABLED", "false")  # testlerde açılış önyüklemesi (gerçek ağ) çalışmaz
+
 from backend.core import security
+from backend.core.cache import drain_background
 from backend.services import market_data, portfolio_db, sentiment_engine
 
 BASE_PRICES = {"USDTRY=X": 34.0, "EURTRY=X": 37.0, "GC=F": 2600.0, "THYAO.IS": 300.0, "NVDA": 140.0,
@@ -82,3 +86,10 @@ def offline_news(monkeypatch):
 def fast_password_hashing(monkeypatch):
     """Testlerde şifre özeti düşük iterasyonla üretilir (üretim varsayılanı ayrıca doğrulanır)."""
     monkeypatch.setattr(security, "PASSWORD_ITERATIONS", 1_000)
+
+
+@pytest.fixture(autouse=True)
+def drain_background_tasks(monkeypatch):
+    """Arka plan yenilemeleri sahte veri kaynakları geri alınmadan bitirilir (ağa sızma olmaz)."""
+    yield
+    drain_background()
