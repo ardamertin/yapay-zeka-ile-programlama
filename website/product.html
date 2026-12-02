@@ -82,21 +82,12 @@ textarea{min-height:130px;resize:vertical}
   <div class="nav-links">
     <a href="index.html">Anasayfa</a>
     <a href="contact.html">İletişim</a>
-    <a href="index.html" class="cart">🛒 Sepet<span id="sepet-sayac">0</span></a>
+    <a href="cart.html" class="cart">🛒 Sepet<span id="sepet-sayac">0</span></a>
   </div></div></nav>
 <main class="container" id="icerik"></main>
 <footer><div class="container">© 2026 NordicBrew — Nitelikli kahve, profesyonel ekipman.</div></footer><div class="toast" id="toast"></div>
+<script src="app.js"></script>
 <script>
-const CART_KEY='nordicbrew_cart';
-function getCart(){try{return JSON.parse(localStorage.getItem(CART_KEY))||[]}catch(e){return[]}}
-function saveCart(c){try{localStorage.setItem(CART_KEY,JSON.stringify(c))}catch(e){}updateBadge()}
-function updateBadge(){const n=getCart().reduce((s,i)=>s+i.qty,0);const el=document.getElementById('sepet-sayac');if(el)el.textContent=n}
-function toast(msg){const t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
-function addToCart(p,qty){
-  qty=qty||1;const cart=getCart();const it=cart.find(i=>i.id===p.id);const cur=it?it.qty:0;
-  if(cur+qty>p.stock){toast('Stok sınırı: en fazla '+p.stock+' adet');return false}
-  if(it)it.qty+=qty;else cart.push({id:p.id,qty:qty});
-  saveCart(cart);toast(p.name+' sepete eklendi');return true}
 const fmt=n=>new Intl.NumberFormat('tr-TR').format(n)+' ₺';
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 updateBadge();
@@ -120,6 +111,6 @@ fetch('products.json').then(r=>r.json()).then(list=>{
   const adet=document.getElementById('adet'),eksi=document.getElementById('eksi'),arti=document.getElementById('arti');
   function sync(){adet.textContent=qty;eksi.disabled=qty<=1;arti.disabled=qty>=p.stock}
   eksi.onclick=()=>{if(qty>1){qty--;sync()}};arti.onclick=()=>{if(qty<p.stock){qty++;sync()}};sync();
-  document.getElementById('ekle').onclick=()=>{if(qty>0)addToCart(p,qty)};
+  document.getElementById('ekle').onclick=()=>{if(qty>0)sepeteEkle(p,qty)};
 }).catch(notFound);
 </script></body></html>
