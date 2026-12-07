@@ -11,6 +11,7 @@ kendi genel bilgisini kullanamaz; bu durumda `"Bu bilgi kurum belgesinde bulunma
 |---|---|
 | LLM modeli | **`gemini-3.5-flash`** (ödevde önerilen `gemini-2.5-flash` erişilemez durumda, aşağıdaki nota bakın) |
 | Temperature | `0.0` (deterministik, halüsinasyona kapalı) |
+| Thinking budget | `0` (`types.ThinkingConfig(thinking_budget=0)` — düşünme adımı kapalı, daha hızlı yanıt) |
 | SDK | **`google-genai` 3.6.1** (`from google import genai`, `types.GenerateContentConfig`) |
 | Python | 3.10+ (3.12.10 ile test edildi) |
 | Erişim (retrieval) | Saf Python, TF-IDF + kosinüs benzerliği (harici kütüphane yok) |
@@ -57,7 +58,7 @@ kurum_belgesi.txt
 | 7 | `rag_sistemi_calistir()` | Ana döngü; `q` girilene kadar soru alır, `--test` ile otomatik test çalıştırır. |
 
 ### Halüsinasyon önleme önlemleri
-- `temperature=0.0`
+- `temperature=0.0`, `thinking_budget=0`
 - Sistem talimatı: yalnızca BAĞLAM kullanılır; cevap yoksa birebir `"Bu bilgi kurum belgesinde bulunmamaktadır."` yazılır.
 - Gemini'ye belgenin tamamı değil, yalnızca puanı 0'dan büyük en fazla 3 parça gönderilir.
 - Hiç ilgili parça yoksa bağlam açıkça "boş" olarak işaretlenir.

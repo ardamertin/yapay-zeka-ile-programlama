@@ -50,6 +50,7 @@ ENV_DOSYASI = os.path.join(PROJE_KLASORU, ".env")
 # (API 404 NOT_FOUND döndürüyor). Bu nedenle aynı Flash ailesinin güncel sürümü kullanılıyor.
 MODEL_ADI = "gemini-3.5-flash"
 SICAKLIK = 0.0  # temperature=0.0 -> deterministik ve halüsinasyona daha kapalı cevaplar
+DUSUNME_BUTCESI = 0  # thinking_budget=0 -> modelin "düşünme" adımı kapalı: daha hızlı ve ucuz cevap
 BULUNAMADI_MESAJI = "Bu bilgi kurum belgesinde bulunmamaktadır."
 
 # Gemini'ye verilen sistem talimatı: modelin genel bilgisini kullanmasını kesin olarak yasaklar.
@@ -319,7 +320,7 @@ def geminiye_sor(soru, ilgili_parcalar):
 
     - Sistem talimatı modelin genel bilgisini kullanmasını yasaklar; bağlam boşsa veya
       cevap bağlamda yoksa model "Bu bilgi kurum belgesinde bulunmamaktadır." demek zorundadır.
-    - Model: gemini-3.5-flash (MODEL_ADI), temperature=0.0
+    - Model: gemini-3.5-flash (MODEL_ADI), temperature=0.0, thinking_budget=0
     - API anahtarı GEMINI_API_KEY ortam değişkeninden (veya .env dosyasından) okunur.
     - Tüm API hataları yakalanır; program çökmez.
     """
@@ -352,6 +353,7 @@ def geminiye_sor(soru, ilgili_parcalar):
                 config=types.GenerateContentConfig(
                     system_instruction=SISTEM_TALIMATI,
                     temperature=SICAKLIK,
+                    thinking_config=types.ThinkingConfig(thinking_budget=DUSUNME_BUTCESI),
                 ),
             )
             cevap = (yanit.text or "").strip()
