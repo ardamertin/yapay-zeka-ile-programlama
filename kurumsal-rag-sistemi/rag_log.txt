@@ -1,0 +1,40 @@
+[2026-12-07 14:02:53]
+Soru: Kayıp hangar giriş kartı kaç saat içinde bildirilmelidir?
+Kullanılan parçalar: Parça 3 (puan: 0.6010), Parça 2 (puan: 0.4660), Parça 4 (puan: 0.2441)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Lityum-polimer bataryalar hangi sıcaklık aralığında depolanmalıdır?
+Kullanılan parçalar: Parça 14 (puan: 0.6427), Parça 6 (puan: 0.1574), Parça 15 (puan: 0.1379)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Rüzgar hızı kaç km/sa olduğunda İHA uçuşları durdurulur?
+Kullanılan parçalar: Parça 10 (puan: 0.6811), Parça 7 (puan: 0.1309), Parça 8 (puan: 0.1111)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Gece vardiyasında bakım kayıt defteri saat kaça kadar teslim edilmelidir?
+Kullanılan parçalar: Parça 16 (puan: 0.6555), Parça 17 (puan: 0.1880), Parça 8 (puan: 0.1010)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Kara kutu verileri uçuştan sonra ne kadar sürede yedeklenmeli ve kaç yıl saklanır?
+Kullanılan parçalar: Parça 20 (puan: 0.7352), Parça 13 (puan: 0.1498), Parça 7 (puan: 0.1185)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Şirket çalışanlarının yıllık izin hakkı kaç gündür?
+Kullanılan parçalar: Parça 6 (puan: 0.1073), Parça 16 (puan: 0.1022)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Personel yemekhanesinde öğle yemeği saat kaçta verilir?
+Kullanılan parçalar: Parça 2 (puan: 0.1685), Parça 17 (puan: 0.1227), Parça 22 (puan: 0.0973)
+Cevap: [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+----------------------------------------------------------------------
+[2026-12-07 14:02:53]
+Soru: Türkiye'nin başkenti neresidir?
+Kullanılan parçalar: Yok (ilgili parça bulunamadı)
+Cevap: Bu bilgi kurum belgesinde bulunmamaktadır.
+----------------------------------------------------------------------
