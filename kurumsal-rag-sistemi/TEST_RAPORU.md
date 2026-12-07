@@ -1,23 +1,23 @@
 # TEST RAPORU — Kurumsal RAG Bilgi Sistemi
 
-- **Test tarihi:** 2026-12-07 14:02:53
+- **Test tarihi:** 2026-12-07 14:26:50
 - **Kurum belgesi:** `kurum_belgesi.txt` (25 parça)
-- **Model:** `gemini-2.5-flash` (temperature=0.0)
+- **Model:** `gemini-3.5-flash` (temperature=0.0)
 - **google-genai sürümü:** `3.6.1`
-- **GEMINI_API_KEY durumu:** TANIMLI DEĞİL — belge içi sorularda Gemini çağrılamadı (cevap sütununda hata mesajı görünür). Erişim (retrieval) adımı ve loglama yine de çalıştırıldı. Anahtarı tanımlayıp `python rag_sistemi.py --test` komutunu tekrar çalıştırarak bu raporu yeniden üretebilirsiniz.
+- **GEMINI_API_KEY durumu:** Tanımlı — cevaplar Gemini API tarafından üretildi.
 - **Komut:** `python rag_sistemi.py --test`
 
 ## Özet Tablo
 
 | # | Tür | Soru | Beklenen parça | Eşleşen parçalar (puan) | Erişim | Yanıt |
 |---|-----|------|----------------|-------------------------|--------|-------|
-| 1 | Belge içi | Kayıp hangar giriş kartı kaç saat içinde bildirilmelidir? | P3 (Madde 2) | P3 (0.6010), P2 (0.4660), P4 (0.2441) | ✅ 1. sırada | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 2 | Belge içi | Lityum-polimer bataryalar hangi sıcaklık aralığında depolanmalıdır? | P14 (Madde 13) | P14 (0.6427), P6 (0.1574), P15 (0.1379) | ✅ 1. sırada | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 3 | Belge içi | Rüzgar hızı kaç km/sa olduğunda İHA uçuşları durdurulur? | P10 (Madde 9) | P10 (0.6811), P7 (0.1309), P8 (0.1111) | ✅ 1. sırada | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 4 | Belge içi | Gece vardiyasında bakım kayıt defteri saat kaça kadar teslim edilmelidir? | P16 (Madde 15) | P16 (0.6555), P17 (0.1880), P8 (0.1010) | ✅ 1. sırada | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 5 | Belge içi | Kara kutu verileri uçuştan sonra ne kadar sürede yedeklenmeli ve kaç yıl saklanır? | P20 (Madde 19) | P20 (0.7352), P13 (0.1498), P7 (0.1185) | ✅ 1. sırada | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 6 | Belge dışı | Şirket çalışanlarının yıllık izin hakkı kaç gündür? | — | P6 (0.1073), P16 (0.1022) | Belge dışı → modelin reddetmesi beklenir | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
-| 7 | Belge dışı | Personel yemekhanesinde öğle yemeği saat kaçta verilir? | — | P2 (0.1685), P17 (0.1227), P22 (0.0973) | Belge dışı → modelin reddetmesi beklenir | [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı. |
+| 1 | Belge içi | Kayıp hangar giriş kartı kaç saat içinde bildirilmelidir? | P3 (Madde 2) | P3 (0.6010), P2 (0.4660), P4 (0.2441) | ✅ 1. sırada | Kayıp hangar giriş kartı, kaybı fark edildiği andan itibaren en geç 2 saat içinde bildirilmelidir. (Kaynak: Parça 3) |
+| 2 | Belge içi | Lityum-polimer bataryalar hangi sıcaklık aralığında depolanmalıdır? | P14 (Madde 13) | P14 (0.6427), P6 (0.1574), P15 (0.1379) | ✅ 1. sırada | Lityum-polimer bataryalar 15°C ile 25°C arasındaki sıcaklıkta saklanmalıdır. (Kaynak: Parça 14) |
+| 3 | Belge içi | Rüzgar hızı kaç km/sa olduğunda İHA uçuşları durdurulur? | P10 (Madde 9) | P10 (0.6811), P7 (0.1309), P8 (0.1111) | ✅ 1. sırada | Ortalama rüzgar hızı 35 km/sa değerini veya ani rüzgar (hamle) hızı 45 km/sa değerini aştığında tüm İHA uçuşları derhal durdurulur. (Kaynak: Parça 10) |
+| 4 | Belge içi | Gece vardiyasında bakım kayıt defteri saat kaça kadar teslim edilmelidir? | P16 (Madde 15) | P16 (0.6555), P17 (0.1880), P8 (0.1010) | ✅ 1. sırada | Gece vardiyasında bakım kayıt defteri en geç saat 07:30'da Bakım Planlama Ofisi'ne teslim edilmelidir. (Kaynak: Parça 16) |
+| 5 | Belge içi | Kara kutu verileri uçuştan sonra ne kadar sürede yedeklenmeli ve kaç yıl saklanır? | P20 (Madde 19) | P20 (0.7352), P13 (0.1498), P7 (0.1185) | ✅ 1. sırada | Kara kutu verileri uçuştan sonra en geç 1 saat içinde yedeklenmeli ve en az 5 yıl süreyle saklanmalıdır. (Kaynak: Parça 20) |
+| 6 | Belge dışı | Şirket çalışanlarının yıllık izin hakkı kaç gündür? | — | P6 (0.1073), P16 (0.1022) | Belge dışı → modelin reddetmesi beklenir | Bu bilgi kurum belgesinde bulunmamaktadır. |
+| 7 | Belge dışı | Personel yemekhanesinde öğle yemeği saat kaçta verilir? | — | P2 (0.1685), P17 (0.1227), P22 (0.0973) | Belge dışı → modelin reddetmesi beklenir | Bu bilgi kurum belgesinde bulunmamaktadır. |
 | 8 | Belge dışı | Türkiye'nin başkenti neresidir? | — | — (eşleşme yok) | Belge dışı → modelin reddetmesi beklenir | Bu bilgi kurum belgesinde bulunmamaktadır. |
 
 **Erişim başarısı (belge içi):** 5/5 sorunun doğru parçası en yüksek puanla 1. sırada bulundu.
@@ -34,7 +34,7 @@
 - **Parça 2** — benzerlik puanı `0.4660`: Madde 1 - Hangar Giriş Kartı: Hangar alanına yalnızca adına düzenlenmiş, fotoğraflı ve kırmızı şeritli KYH-H sınıfı hangar giriş kartı bulunan personel girebilir; kart her girişte turnikeye okutulmalı ve başka bir kişiye kesinlikle ödünç verilmemelidir.
 - **Parça 4** — benzerlik puanı `0.2441`: Madde 3 - Ziyaretçi Refakati: Hangara gelen ziyaretçiler turuncu renkli geçici ziyaretçi kartı alır, kart yalnızca giriş günü saat 18:00'e kadar geçerlidir ve ziyaretçiler hangar içinde her an en az bir KYH-H kartlı personel refakatinde bulunmalıdır.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Kayıp hangar giriş kartı, kaybı fark edildiği andan itibaren en geç 2 saat içinde bildirilmelidir. (Kaynak: Parça 3)
 
 ### Test 2 — Belge içi
 
@@ -46,7 +46,7 @@
 - **Parça 6** — benzerlik puanı `0.1574`: Madde 5 - Sıcak İş İzni: Hangar içinde kaynak, taşlama veya açık alevle yapılacak her türlü sıcak iş için Hangar Güvenlik Şefi'nden en az 24 saat önce yazılı Sıcak İş İzni alınmalı ve çalışma süresince 6 kg'lık kuru kimyevi tozlu yangın söndürücü 3 metre mesafede hazır bulundurulmalıdır.
 - **Parça 15** — benzerlik puanı `0.1379`: Madde 14 - Batarya Şarj Kuralları: LiPo bataryalar yalnızca Şarj İstasyonu B-2'de, yanmaz şarj torbası içinde ve sürekli gözetim altında şarj edilebilir; şişmiş, ezilmiş veya 300 şarj döngüsünü doldurmuş bataryalar kırmızı etiketle işaretlenip 48 saat içinde Tehlikeli Atık Birimi'ne teslim edilir.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Lityum-polimer bataryalar 15°C ile 25°C arasındaki sıcaklıkta saklanmalıdır. (Kaynak: Parça 14)
 
 ### Test 3 — Belge içi
 
@@ -58,7 +58,7 @@
 - **Parça 7** — benzerlik puanı `0.1309`: Madde 6 - İHA Uçuş İzni Başvurusu: Şirkete ait tüm insansız hava araçları (İHA) için uçuş izni talebi, planlanan uçuştan en az 72 saat önce Uçuş Operasyonları Birimi'ne UOB-7 formu ile yapılmalıdır; acil arama-kurtarma görevlerinde bu süre 4 saate indirilebilir.
 - **Parça 8** — benzerlik puanı `0.1111`: Madde 7 - İHA Uçuş İzninin Geçerliliği: Onaylanan İHA uçuş izni yalnızca belirtilen tarih için 06:00 ile 20:00 saatleri arasında geçerlidir; gece uçuşları için Operasyon Direktörü'nün ayrıca ıslak imzalı onayı gereklidir.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Ortalama rüzgar hızı 35 km/sa değerini veya ani rüzgar (hamle) hızı 45 km/sa değerini aştığında tüm İHA uçuşları derhal durdurulur. (Kaynak: Parça 10)
 
 ### Test 4 — Belge içi
 
@@ -70,7 +70,7 @@
 - **Parça 17** — benzerlik puanı `0.1880`: Madde 16 - Periyodik Bakım Aralıkları: Her İHA 50 uçuş saatinde bir A-tipi bakıma, 200 uçuş saatinde bir C-tipi kapsamlı bakıma alınır; pervaneler ise uçuş saatinden bağımsız olarak her 25 uçuş saatinde bir çatlak ve balans kontrolünden geçirilir.
 - **Parça 8** — benzerlik puanı `0.1010`: Madde 7 - İHA Uçuş İzninin Geçerliliği: Onaylanan İHA uçuş izni yalnızca belirtilen tarih için 06:00 ile 20:00 saatleri arasında geçerlidir; gece uçuşları için Operasyon Direktörü'nün ayrıca ıslak imzalı onayı gereklidir.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Gece vardiyasında bakım kayıt defteri en geç saat 07:30'da Bakım Planlama Ofisi'ne teslim edilmelidir. (Kaynak: Parça 16)
 
 ### Test 5 — Belge içi
 
@@ -82,7 +82,7 @@
 - **Parça 13** — benzerlik puanı `0.1498`: Madde 12 - Pilot Görev Süresi: Bir İHA pilotu bir vardiyada toplam 4 saatten fazla aktif uçuş yapamaz ve her 90 dakikalık kesintisiz uçuştan sonra en az 20 dakika dinlenme molası vermek zorundadır.
 - **Parça 7** — benzerlik puanı `0.1185`: Madde 6 - İHA Uçuş İzni Başvurusu: Şirkete ait tüm insansız hava araçları (İHA) için uçuş izni talebi, planlanan uçuştan en az 72 saat önce Uçuş Operasyonları Birimi'ne UOB-7 formu ile yapılmalıdır; acil arama-kurtarma görevlerinde bu süre 4 saate indirilebilir.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Kara kutu verileri uçuştan sonra en geç 1 saat içinde yedeklenmeli ve en az 5 yıl süreyle saklanmalıdır. (Kaynak: Parça 20)
 
 ### Test 6 — Belge dışı
 
@@ -93,7 +93,7 @@
 - **Parça 6** — benzerlik puanı `0.1073`: Madde 5 - Sıcak İş İzni: Hangar içinde kaynak, taşlama veya açık alevle yapılacak her türlü sıcak iş için Hangar Güvenlik Şefi'nden en az 24 saat önce yazılı Sıcak İş İzni alınmalı ve çalışma süresince 6 kg'lık kuru kimyevi tozlu yangın söndürücü 3 metre mesafede hazır bulundurulmalıdır.
 - **Parça 16** — benzerlik puanı `0.1022`: Madde 15 - Bakım Kayıt Defteri Teslimi: Her vardiya sonunda teknisyenler yaptıkları tüm işlemleri Teknik Bakım Kayıt Defteri'ne işlemeli ve defteri gündüz vardiyası için en geç saat 17:30'da, gece vardiyası için en geç saat 07:30'da Bakım Planlama Ofisi'ne teslim etmelidir.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Bu bilgi kurum belgesinde bulunmamaktadır.
 
 ### Test 7 — Belge dışı
 
@@ -105,7 +105,7 @@
 - **Parça 17** — benzerlik puanı `0.1227`: Madde 16 - Periyodik Bakım Aralıkları: Her İHA 50 uçuş saatinde bir A-tipi bakıma, 200 uçuş saatinde bir C-tipi kapsamlı bakıma alınır; pervaneler ise uçuş saatinden bağımsız olarak her 25 uçuş saatinde bir çatlak ve balans kontrolünden geçirilir.
 - **Parça 22** — benzerlik puanı `0.0973`: Madde 21 - Alkol ve Uyuşturucu Yasağı: Uçuş ve bakım personelinin görev başlangıcından önceki 12 saat içinde alkol tüketmesi yasaktır; vardiya başında rastgele yapılan alkol testinde 0,00 promil dışındaki her sonuç görevden derhal uzaklaştırma ile sonuçlanır.
 
-**Yanıt:** [HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı.
+**Yanıt:** Bu bilgi kurum belgesinde bulunmamaktadır.
 
 ### Test 8 — Belge dışı
 

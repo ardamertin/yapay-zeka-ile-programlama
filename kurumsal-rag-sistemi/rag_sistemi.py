@@ -10,7 +10,7 @@ Akış (RAG = Retrieval-Augmented Generation):
   2) Kullanıcının sorusu ve her parça Türkçe uyumlu şekilde kelimelere ayrılır.
   3) TF-IDF ağırlıklı kosinüs benzerliğiyle her parçaya puan verilir.
   4) Puanı 0'dan büyük en ilgili en fazla 3 parça seçilir.
-  5) Yalnızca soru + seçilen parçalar Gemini'ye (gemini-2.5-flash, temperature=0.0)
+  5) Yalnızca soru + seçilen parçalar Gemini'ye (gemini-3.5-flash, temperature=0.0)
      "belge dışı bilgi kullanma" talimatıyla gönderilir.
   6) Soru, cevap, kullanılan parçalar ve tarih/saat rag_log.txt dosyasına eklenir.
 
@@ -23,6 +23,7 @@ import math
 import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime
 
@@ -45,7 +46,9 @@ LOG_DOSYASI = os.path.join(PROJE_KLASORU, "rag_log.txt")
 TEST_RAPORU_DOSYASI = os.path.join(PROJE_KLASORU, "TEST_RAPORU.md")
 ENV_DOSYASI = os.path.join(PROJE_KLASORU, ".env")
 
-MODEL_ADI = "gemini-2.5-flash"
+# Not: Ödevde önerilen "gemini-2.5-flash" modeli Google tarafından yeni kullanıcılara kapatıldı
+# (API 404 NOT_FOUND döndürüyor). Bu nedenle aynı Flash ailesinin güncel sürümü kullanılıyor.
+MODEL_ADI = "gemini-3.5-flash"
 SICAKLIK = 0.0  # temperature=0.0 -> deterministik ve halüsinasyona daha kapalı cevaplar
 BULUNAMADI_MESAJI = "Bu bilgi kurum belgesinde bulunmamaktadır."
 
@@ -316,7 +319,7 @@ def geminiye_sor(soru, ilgili_parcalar):
 
     - Sistem talimatı modelin genel bilgisini kullanmasını yasaklar; bağlam boşsa veya
       cevap bağlamda yoksa model "Bu bilgi kurum belgesinde bulunmamaktadır." demek zorundadır.
-    - Model: gemini-2.5-flash, temperature=0.0
+    - Model: gemini-3.5-flash (MODEL_ADI), temperature=0.0
     - API anahtarı GEMINI_API_KEY ortam değişkeninden (veya .env dosyasından) okunur.
     - Tüm API hataları yakalanır; program çökmez.
     """
@@ -338,21 +341,31 @@ def geminiye_sor(soru, ilgili_parcalar):
             return BULUNAMADI_MESAJI
         return "[HATA] GEMINI_API_KEY ortam değişkeni (veya .env dosyası) bulunamadı; Gemini'ye bağlanılamadı."
 
-    try:
-        istemci = genai.Client(api_key=api_anahtari)
-        yanit = istemci.models.generate_content(
-            model=MODEL_ADI,
-            contents=istem,
-            config=types.GenerateContentConfig(
-                system_instruction=SISTEM_TALIMATI,
-                temperature=SICAKLIK,
-            ),
-        )
-        cevap = (yanit.text or "").strip()
-        return cevap if cevap else BULUNAMADI_MESAJI
-    except Exception as hata:  # ağ, kota, geçersiz anahtar, model hatası vb.
-        hata_turu = type(hata).__name__
-        return f"[HATA] Gemini API çağrısı başarısız oldu ({hata_turu}): {hata}"
+    # Geçici sunucu hatalarında (503 yoğunluk, 429 kota, 500) birkaç kez bekleyip yeniden dene
+    deneme_sayisi = 4
+    for deneme in range(1, deneme_sayisi + 1):
+        try:
+            istemci = genai.Client(api_key=api_anahtari)
+            yanit = istemci.models.generate_content(
+                model=MODEL_ADI,
+                contents=istem,
+                config=types.GenerateContentConfig(
+                    system_instruction=SISTEM_TALIMATI,
+                    temperature=SICAKLIK,
+                ),
+            )
+            cevap = (yanit.text or "").strip()
+            return cevap if cevap else BULUNAMADI_MESAJI
+        except Exception as hata:  # ağ, kota, geçersiz anahtar, model hatası vb.
+            hata_turu = type(hata).__name__
+            gecici = getattr(hata, "code", None) in (429, 500, 503)
+            if gecici and deneme < deneme_sayisi:
+                bekleme = 10 * deneme
+                print(f"  [UYARI] Geçici API hatası ({getattr(hata, 'code', '?')}), "
+                      f"{bekleme} sn sonra tekrar denenecek ({deneme}/{deneme_sayisi - 1})...")
+                time.sleep(bekleme)
+                continue
+            return f"[HATA] Gemini API çağrısı başarısız oldu ({hata_turu}): {hata}"
 
 
 # ---------------------------------------------------------------------------

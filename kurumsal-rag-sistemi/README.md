@@ -9,11 +9,16 @@ kendi genel bilgisini kullanamaz; bu durumda `"Bu bilgi kurum belgesinde bulunma
 
 | Bileşen | Değer |
 |---|---|
-| LLM modeli | **`gemini-2.5-flash`** |
+| LLM modeli | **`gemini-3.5-flash`** (ödevde önerilen `gemini-2.5-flash` erişilemez durumda, aşağıdaki nota bakın) |
 | Temperature | `0.0` (deterministik, halüsinasyona kapalı) |
 | SDK | **`google-genai` 3.6.1** (`from google import genai`, `types.GenerateContentConfig`) |
 | Python | 3.10+ (3.12.10 ile test edildi) |
 | Erişim (retrieval) | Saf Python, TF-IDF + kosinüs benzerliği (harici kütüphane yok) |
+
+> **Model notu:** Ödevde `gemini-2.5-flash` kullanılması istenmektedir. Ancak Google bu modeli (ve `gemini-2.5-flash-lite`'ı)
+> yeni kullanıcılara kapatmıştır; API şu hatayı döndürür: `404 NOT_FOUND — This model models/gemini-2.5-flash is no longer
+> available to new users`. Bu nedenle sistem aynı Flash ailesinin güncel sürümü olan **`gemini-3.5-flash`** ile çalıştırılmış ve
+> test edilmiştir. Erişiminiz varsa `rag_sistemi.py` içindeki `MODEL_ADI` sabitini `"gemini-2.5-flash"` yapmanız yeterlidir.
 
 ## Mimari
 
