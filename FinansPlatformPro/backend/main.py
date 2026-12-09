@@ -32,7 +32,10 @@ from backend.core.security import (
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
 from backend.services.market_data import MarketDataError
-from backend.services.portfolio_db import PASSWORD_REQUIRED, PortfolioError, PortfolioService
+from backend.services.brokers import create_broker, validate_trading_config
+from backend.services.order_service import OrderService
+from backend.services.portfolio_db import AUTOMATION_LEVELS, ORDER_STATUSES, PASSWORD_REQUIRED, PortfolioError, PortfolioService
+from backend.services.risk_engine import RiskLimits
 
 logger = logging.getLogger(APP_NAME)
 
@@ -49,6 +52,8 @@ def create_portfolio_service(database_url: str | None = None) -> PortfolioServic
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # TRADING_MODE=live + gerçek broker yoksa (veya değer geçersizse) uygulama Türkçe hata ile açılmaz.
+    validate_trading_config(settings.trading_mode, settings.broker)
     if not hasattr(app.state, "portfolio"):
         app.state.portfolio = create_portfolio_service()
     if not os.getenv("SECRET_KEY"):
@@ -62,6 +67,16 @@ async def lifespan(app: FastAPI):
 
 def get_portfolio_service(request: Request) -> PortfolioService:
     return request.app.state.portfolio
+
+
+def get_order_service(request: Request) -> OrderService:
+    """Broker + risk motoru; uygulamanın portföy servisine bağlıdır (testlerde portföy değişince yeniden kurulur)."""
+    svc: PortfolioService = request.app.state.portfolio
+    current = getattr(request.app.state, "orders", None)
+    if current is None or current.portfolio is not svc:
+        broker = create_broker(settings.trading_mode, settings.broker, svc)
+        current = request.app.state.orders = OrderService(svc, broker, RiskLimits.from_settings())
+    return current
 
 
 def client_ip(request: Request) -> str | None:
@@ -119,7 +134,10 @@ USER_PATH = r"^/api/v1/users/\d+"
 RATE_RULES = [
     rule("kayit", "POST", r"^/api/v1/users/?$", settings.rate_limit_signup),
     rule("giris", "POST", r"^/api/v1/auth/login/?$", settings.rate_limit_login),
-    rule("islem", "POST", USER_PATH + r"/(buy|sell|fx-swap|copy)/?$", settings.rate_limit_trade),
+    rule("islem", "POST", USER_PATH + r"/(buy|sell|fx-swap|copy|ai-order|automation|kill-switch|orders(/\d+/(approve|cancel))?)/?$",
+         settings.rate_limit_trade),
+    rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
+    rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
     rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
 ]
 rate_limiter = SlidingWindowLimiter()
@@ -138,6 +156,7 @@ PUBLIC_ENDPOINTS = [
     ("GET", r"^/api/v1/health/?$"),
     ("GET", r"^/api/v1/config/?$"),       # yalnızca marka adı ve herkese açık ayarlar (giriş ekranı için)
     ("GET", r"^/api/v1/security/logs/?$"),  # kendi yönetici anahtarıyla korunur
+    ("POST", r"^/api/v1/admin/kill-switch/?$"),  # kendi yönetici anahtarıyla korunur
 ]
 
 # Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → üyelik duvarı → gövde boyutu sınırı →
@@ -321,6 +340,36 @@ class CopyRequest(BaseModel):
     leader_id: int | None = None
 
 
+class OrderBody(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    side: Literal["AL", "SAT"]
+    quantity: float | None = Field(default=None, gt=0)
+    amount: float | None = Field(default=None, gt=0)
+    sell_all: bool = False
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_safe(cls, value: str | None) -> str | None:
+        if value is not None and not is_safe_text(value):
+            raise ValueError("Emir notu HTML veya betik karakterleri içeremez.")
+        return value
+
+
+class AiOrderBody(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    quantity: float | None = Field(default=None, gt=0)
+    amount: float | None = Field(default=None, gt=0)
+
+
+class AutomationBody(BaseModel):
+    level: Literal["oneri", "onayli", "otomatik"]
+
+
+class KillSwitchBody(BaseModel):
+    active: bool
+
+
 # --------------------------------------------------------------------------- genel
 @app.get("/", tags=["Genel"])
 def root() -> dict[str, Any]:
@@ -362,6 +411,7 @@ def public_config() -> dict[str, Any]:
         "fx_spread": float(settings.fx_spread),
         "recaptcha_enabled": recaptcha_enabled(),
         "risk_profiles": {k: v["label"] for k, v in ai_engine.RISK_PROFILES.items()},
+        "trading_mode": settings.trading_mode,
     }
 
 
@@ -635,14 +685,16 @@ def transactions(user_id: int = Depends(require_session), limit: int = Query(def
 
 @app.post("/api/v1/users/{user_id}/buy", tags=["Portföy"])
 def buy(body: TradeRequest, request: Request, user_id: int = Depends(authorize_user),
-        svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.buy(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.amount, ip=client_ip(request))
+        orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    return orders.submit(user_id, market_data.normalize_symbol(body.symbol), "AL", body.quantity, body.amount,
+                         ip=client_ip(request))
 
 
 @app.post("/api/v1/users/{user_id}/sell", tags=["Portföy"])
 def sell(body: SellRequest, request: Request, user_id: int = Depends(authorize_user),
-         svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.sell(user_id, market_data.normalize_symbol(body.symbol), body.quantity, body.sell_all, ip=client_ip(request))
+         orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    return orders.submit(user_id, market_data.normalize_symbol(body.symbol), "SAT", body.quantity,
+                         sell_all=body.sell_all, ip=client_ip(request))
 
 
 @app.post("/api/v1/users/{user_id}/fx-swap", tags=["Portföy"])
@@ -653,8 +705,100 @@ def fx_swap(body: FxSwapRequest, request: Request, user_id: int = Depends(author
 
 @app.post("/api/v1/users/{user_id}/copy", tags=["Portföy"])
 def copy_portfolio(request: Request, body: CopyRequest | None = None, user_id: int = Depends(authorize_user),
+                   svc: PortfolioService = Depends(get_portfolio_service),
+                   orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    ip = client_ip(request)
+    orders.guard_bulk(user_id, ip)
+    result = svc.copy_portfolio(user_id, body.leader_id if body else None, ip=ip)
+    return {**result, "order_id": orders.record_bulk(user_id, result, ip)}
+
+
+# --------------------------------------------------------------------------- emir altyapısı (broker + risk motoru)
+@app.get("/api/v1/users/{user_id}/trading-settings", tags=["Emir"])
+def trading_settings(user_id: int = Depends(require_session),
+                     orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    svc = orders.portfolio
+    level = svc.automation_level(user_id)
+    return {
+        "trading_mode": settings.trading_mode,
+        "broker": orders.broker.name,
+        "is_live": orders.broker.is_live,
+        "automation_level": level,
+        "automation_label": AUTOMATION_LEVELS[level],
+        "automation_levels": AUTOMATION_LEVELS,
+        "kill_switch": svc.user_kill_switch(user_id),
+        "global_kill_switch": svc.global_kill_switch(),
+        "limits": orders.limits.as_dict(),
+        "daily_realized_pnl_try": float(svc.realized_pnl_since(user_id)),
+    }
+
+
+@app.post("/api/v1/users/{user_id}/automation", tags=["Emir"])
+def set_automation(body: AutomationBody, user_id: int = Depends(authorize_user),
                    svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.copy_portfolio(user_id, body.leader_id if body else None, ip=client_ip(request))
+    level = svc.set_automation_level(user_id, body.level)
+    return {"message": f"Otomasyon seviyeniz '{AUTOMATION_LEVELS[level]}' olarak güncellendi.", "automation_level": level}
+
+
+@app.post("/api/v1/users/{user_id}/kill-switch", tags=["Emir"])
+def set_kill_switch(body: KillSwitchBody, user_id: int = Depends(require_session),
+                    svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Acil durdurma tek istekle açılır; açıkken hesaptan hiçbir emir verilemez."""
+    active = svc.set_user_kill_switch(user_id, body.active)
+    message = ("Acil durdurma etkinleştirildi; hesabınızdan yeni emir verilmeyecek." if active
+               else "Acil durdurma kapatıldı; emirler yeniden risk kontrolüyle kabul ediliyor.")
+    return {"message": message, "kill_switch": active}
+
+
+@app.post("/api/v1/users/{user_id}/orders", tags=["Emir"])
+def place_order(body: OrderBody, request: Request, user_id: int = Depends(authorize_user),
+                orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    return orders.submit(user_id, market_data.normalize_symbol(body.symbol), body.side, body.quantity, body.amount,
+                         body.sell_all, reason=body.reason, ip=client_ip(request))
+
+
+@app.post("/api/v1/users/{user_id}/ai-order", tags=["Emir"])
+def ai_order(body: AiOrderBody, request: Request, user_id: int = Depends(authorize_user),
+             orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    """Yapay zekâ kararını otomasyon seviyesine göre öneri, onay bekleyen emir veya (yalnızca sanal broker'da) emir yapar."""
+    sym = market_data.normalize_symbol(body.symbol)
+    decision = _explain(sym)
+    result = orders.ai_order(user_id, sym, decision, body.quantity, body.amount, ip=client_ip(request))
+    return {
+        **result,
+        "symbol": sym,
+        "decision_label": decision.get("decision_label"),
+        "confidence_pct": decision.get("confidence_pct"),
+        "summary": decision.get("summary"),
+        "disclaimer": ai_engine.DISCLAIMER,
+    }
+
+
+@app.get("/api/v1/users/{user_id}/orders", tags=["Emir"])
+def list_orders(user_id: int = Depends(require_session), limit: int = Query(default=50, ge=1, le=500),
+                status: str | None = Query(default=None), svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    if status is not None and status not in ORDER_STATUSES:
+        raise PortfolioError(f"Geçersiz emir durumu. İzin verilen değerler: {', '.join(ORDER_STATUSES)}.", 422)
+    rows = svc.list_orders(user_id, limit, status)
+    return {"count": len(rows), "orders": rows}
+
+
+@app.get("/api/v1/users/{user_id}/orders/{order_id}", tags=["Emir"])
+def get_order(order_id: int, user_id: int = Depends(require_session),
+              svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    return svc.get_order(user_id, order_id)
+
+
+@app.post("/api/v1/users/{user_id}/orders/{order_id}/approve", tags=["Emir"])
+def approve_order(order_id: int, request: Request, user_id: int = Depends(authorize_user),
+                  orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    return orders.approve(user_id, order_id, ip=client_ip(request))
+
+
+@app.post("/api/v1/users/{user_id}/orders/{order_id}/cancel", tags=["Emir"])
+def cancel_order(order_id: int, user_id: int = Depends(authorize_user),
+                 orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
+    return orders.cancel(user_id, order_id)
 
 
 @app.get("/api/v1/leaderboard", tags=["Portföy"])
@@ -674,3 +818,17 @@ def security_logs(request: Request, limit: int = Query(default=100, ge=1, le=500
         raise StarletteHTTPException(status_code=404)
     rows = svc.security_logs(limit, event)
     return {"count": len(rows), "logs": rows}
+
+
+@app.post("/api/v1/admin/kill-switch", tags=["Güvenlik"], include_in_schema=False)
+def admin_kill_switch(body: KillSwitchBody, request: Request,
+                      svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Platform geneli acil durdurma. Yalnızca ADMIN_TOKEN tanımlıysa ve `X-Admin-Token` eşleşirse açılır; aksi hâlde 404."""
+    supplied = request.headers.get("X-Admin-Token", "")
+    if not settings.admin_token or not hmac.compare_digest(supplied, settings.admin_token):
+        raise StarletteHTTPException(status_code=404)
+    active = svc.set_global_kill_switch(body.active)
+    svc.log_event("ACIL_DURDURMA", ip=client_ip(request), detail="Platform acil durdurma " + ("açıldı" if active else "kapatıldı"))
+    message = ("Platform genelinde acil durdurma etkinleştirildi; hiçbir emir kabul edilmeyecek." if active
+               else "Platform genelinde acil durdurma kapatıldı.")
+    return {"message": message, "global_kill_switch": active}

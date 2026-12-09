@@ -99,6 +99,15 @@ class Settings:
 
     monte_carlo_simulations: int = int(os.getenv("MONTE_CARLO_SIMULATIONS", "1000"))
 
+    # İşlem modu: "demo" (yalnızca sanal PaperBroker) | "live" (gerçek broker; henüz hiçbiri tanımlı değil)
+    trading_mode: str = (os.getenv("TRADING_MODE") or "demo").strip().lower()
+    broker: str = (os.getenv("BROKER") or "paper").strip().lower()
+
+    # Risk motoru limitleri — her emir bu limitlerden geçer (sınır değerin kendisi kabul edilir)
+    risk_max_order_try: Decimal = Decimal(os.getenv("RISK_MAX_ORDER_TRY", "100000"))        # tek emir üst tutarı (TL karşılığı)
+    risk_max_position_pct: Decimal = Decimal(os.getenv("RISK_MAX_POSITION_PCT", "25"))     # tek sembolün portföydeki en fazla payı (%)
+    risk_max_daily_loss_try: Decimal = Decimal(os.getenv("RISK_MAX_DAILY_LOSS_TRY", "10000"))  # günlük gerçekleşen zarar sınırı
+
     @property
     def is_production(self) -> bool:
         return self.environment in ("production", "prod", "uretim", "üretim")

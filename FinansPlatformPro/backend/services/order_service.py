@@ -1,0 +1,253 @@
+"""Emir akışı: niyet → risk motoru → denetim kaydı → broker.
+
+Her emir (kullanıcının elle verdiği, yapay zekânın önerdiği veya otomatik verilen) önce `risk_engine.evaluate`
+ile değerlendirilir ve sonucu ne olursa olsun `order_audit` tablosuna yazılır. Para hareketi yalnızca
+broker üzerinden (PaperBroker → PortfolioService._write_tx) yapılır.
+
+Otomasyon seviyeleri yalnızca yapay zekâ kaynaklı emirleri etkiler; kullanıcının kendi verdiği emirler
+(kararı kullanıcı verdiği için) doğrudan risk motorundan geçirilip broker'a iletilir.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from backend.services.brokers.base import Broker, BrokerError, OrderRequest
+from backend.services.portfolio_db import AUTOMATION_LEVELS, MONEY, PortfolioError, PortfolioService
+from backend.services.risk_engine import SIDE_BUY, SIDE_SELL, SIDES, OrderIntent, RiskContext, RiskLimits, RiskResult, evaluate, evaluate_gate
+
+SOURCE_USER = "kullanici"
+SOURCE_AI = "yapay_zeka"
+SOURCE_COPY = "kopyalama"
+
+
+class OrderRejected(PortfolioError):
+    """Risk motoru emri reddetti (denetim kaydı yazılmıştır)."""
+
+    def __init__(self, message: str, order_id: int, risk: RiskResult):
+        super().__init__(message, 422)
+        self.order_id = order_id
+        self.risk = risk
+
+
+@dataclass(frozen=True)
+class PricedOrder:
+    symbol: str
+    side: str
+    quantity: Decimal | None
+    amount: Decimal | None
+    sell_all: bool
+    price: Decimal
+    currency: str
+    value_try: Decimal
+
+
+def _dec(value: Any) -> Decimal | None:
+    return None if value is None else Decimal(str(value))
+
+
+class OrderService:
+    def __init__(self, portfolio: PortfolioService, broker: Broker, limits: RiskLimits | None = None):
+        self.portfolio = portfolio
+        self.broker = broker
+        self.limits = limits or RiskLimits.from_settings()
+
+    # ---------------------------------------------------------------- değerlendirme
+    def price_order(self, user_id: int, symbol: str, side: str, quantity: Any = None, amount: Any = None,
+                    sell_all: bool = False) -> PricedOrder:
+        """Emrin güncel fiyatla TL karşılığını hesaplar ve girdi tutarlılığını denetler."""
+        if side not in SIDES:
+            raise PortfolioError(f"Geçersiz emir yönü: '{side}'. İzin verilen değerler: AL, SAT.", 422)
+        qty, amt = _dec(quantity), _dec(amount)
+        price, currency = self.portfolio.quote(symbol)
+        if side == SIDE_BUY:
+            if sell_all:
+                raise PortfolioError("'Tamamını sat' seçeneği yalnızca satış emirlerinde kullanılabilir.", 422)
+            if (qty is None) == (amt is None):
+                raise PortfolioError("Alış emri için lot miktarı veya tutar alanlarından yalnızca biri girilmelidir.", 422)
+            value_local = qty * price if qty is not None else amt
+        else:
+            if amt is not None:
+                raise PortfolioError("Satış emri tutarla değil, lot miktarı veya 'tamamını sat' ile verilir.", 422)
+            held = self.portfolio.holding_quantity(user_id, symbol)
+            if held <= 0:
+                raise PortfolioError(f"Portföyünüzde {symbol} bulunmuyor.", 400)
+            if sell_all:
+                qty = held
+            if qty is None:
+                raise PortfolioError("Satılacak lot miktarı girilmelidir.", 422)
+            value_local = qty * price
+        if value_local is None or value_local <= 0:
+            raise PortfolioError("Emir tutarı sıfırdan büyük olmalıdır.", 422)
+        rate = self.portfolio.usdtry() if currency == "USD" else Decimal(1)
+        return PricedOrder(symbol, side, qty, amt, sell_all, price, currency, (value_local * rate).quantize(MONEY))
+
+    def risk_context(self, user_id: int, symbol: str) -> RiskContext:
+        snapshot = self.portfolio.get_portfolio(user_id)
+        position = sum(
+            (Decimal(str(h["market_value_try"])) for h in snapshot["holdings"] if h["symbol"] == symbol), Decimal(0)
+        )
+        return RiskContext(
+            equity_try=Decimal(str(snapshot["totals"]["equity_try"])),
+            position_value_try=position,
+            daily_realized_pnl_try=self.portfolio.realized_pnl_since(user_id),
+            user_kill_switch=self.portfolio.user_kill_switch(user_id),
+            global_kill_switch=self.portfolio.global_kill_switch(),
+        )
+
+    def assess(self, user_id: int, order: PricedOrder) -> RiskResult:
+        return evaluate(OrderIntent(order.symbol, order.side, order.value_try), self.risk_context(user_id, order.symbol), self.limits)
+
+    # ---------------------------------------------------------------- kayıt ve gerçekleştirme
+    def _record(self, user_id: int, order: PricedOrder | None, *, symbol: str, side: str, source: str, level: str,
+                reason: str | None, risk: RiskResult | None, status: str, message: str | None, ip: str | None) -> int:
+        return self.portfolio.record_order(
+            user_id=user_id, source=source, automation_level=level, broker=self.broker.name,
+            symbol=symbol, side=side,
+            quantity=order.quantity if order else None, amount=order.amount if order else None,
+            sell_all=order.sell_all if order else False, price=order.price if order else None,
+            currency=order.currency if order else None, value_try=order.value_try if order else None,
+            reason=(reason or None) and reason[:2000], risk_approved=None if risk is None else risk.approved,
+            risk_summary=None if risk is None else risk.summary, status=status, result_message=message, ip=ip,
+        )
+
+    def _execute(self, user_id: int, order_id: int, order: PricedOrder, ip: str | None) -> dict[str, Any]:
+        try:
+            fill = self.broker.place_order(OrderRequest(
+                user_id=user_id, symbol=order.symbol, side=order.side, quantity=order.quantity, amount=order.amount,
+                sell_all=order.sell_all, client_order_id=f"emir-{order_id}", ip=ip,
+            ))
+        except BrokerError as exc:
+            self.portfolio.update_order(order_id, status="HATA", result_message=exc.message)
+            raise PortfolioError(exc.message, exc.status_code) from None
+        self.portfolio.update_order(order_id, status="GERCEKLESTI", result_message=fill.message,
+                                    price=fill.price, filled_quantity=fill.filled_quantity)
+        return fill.raw or {"message": fill.message}
+
+    def submit(self, user_id: int, symbol: str, side: str, quantity: Any = None, amount: Any = None,
+               sell_all: bool = False, *, source: str = SOURCE_USER, reason: str | None = None,
+               ip: str | None = None) -> dict[str, Any]:
+        """Kullanıcının kendi emri: risk motorundan geçerse broker'a iletilir, geçmezse kayıt yazılıp reddedilir."""
+        level = self.portfolio.automation_level(user_id)
+        try:
+            order = self.price_order(user_id, symbol, side, quantity, amount, sell_all)
+        except PortfolioError as exc:
+            self._record(user_id, None, symbol=symbol, side=side, source=source, level=level, reason=reason,
+                         risk=None, status="HATA", message=exc.message, ip=ip)
+            raise
+        risk = self.assess(user_id, order)
+        if not risk.approved:
+            order_id = self._record(user_id, order, symbol=symbol, side=side, source=source, level=level, reason=reason,
+                                    risk=risk, status="REDDEDILDI", message=risk.summary, ip=ip)
+            raise OrderRejected(f"Emir risk kontrolünden geçemedi. {risk.summary}", order_id, risk)
+        order_id = self._record(user_id, order, symbol=symbol, side=side, source=source, level=level, reason=reason,
+                                risk=risk, status="ISLENIYOR", message=None, ip=ip)
+        fill = self._execute(user_id, order_id, order, ip)
+        return {**fill, "order_id": order_id, "risk": risk.as_dict()}
+
+    # ---------------------------------------------------------------- yapay zekâ kaynaklı emirler
+    def ai_order(self, user_id: int, symbol: str, decision: dict[str, Any], quantity: Any = None, amount: Any = None,
+                 ip: str | None = None) -> dict[str, Any]:
+        """Yapay zekâ kararını kullanıcının otomasyon seviyesine göre işler.
+
+        oneri    → yalnızca öneri ve risk ön değerlendirmesi kaydedilir, emir verilmez.
+        onayli   → risk kontrolünden geçen emir 'onay bekliyor' durumunda hazırlanır.
+        otomatik → risk kontrolünden geçen emir doğrudan verilir (yalnızca sanal broker ile).
+        """
+        level = self.portfolio.automation_level(user_id)
+        side = decision.get("decision")
+        reason = decision.get("summary")
+        base = {"automation_level": level, "automation_label": AUTOMATION_LEVELS[level], "decision": side}
+
+        if side not in SIDES:
+            order_id = self._record(user_id, None, symbol=symbol, side="TUT", source=SOURCE_AI, level=level, reason=reason,
+                                    risk=None, status="ONERI", message="Model TUT kararı üretti; emir önerilmedi.", ip=ip)
+            return {**base, "status": "ONERI", "order_id": order_id, "message": "Model TUT kararı üretti; emir önerilmedi."}
+
+        if level == "otomatik" and (self.broker.is_live or self.broker.name != "paper"):
+            raise PortfolioError("Otomatik emir seviyesi şimdilik yalnızca sanal broker (PaperBroker) ile kullanılabilir.", 409)
+
+        sell_all = side == SIDE_SELL and quantity is None
+        try:
+            order = self.price_order(user_id, symbol, side, quantity, amount if side == SIDE_BUY else None, sell_all)
+        except PortfolioError as exc:
+            order_id = self._record(user_id, None, symbol=symbol, side=side, source=SOURCE_AI, level=level, reason=reason,
+                                    risk=None, status="HATA", message=exc.message, ip=ip)
+            return {**base, "status": "HATA", "order_id": order_id, "message": exc.message}
+
+        risk = self.assess(user_id, order)
+        common = dict(symbol=symbol, side=side, source=SOURCE_AI, level=level, reason=reason, risk=risk, ip=ip)
+        if level == "oneri":
+            message = f"Öneri: {symbol} için {side}. Otomasyon seviyeniz 'Yalnızca öneri' olduğu için emir verilmedi."
+            order_id = self._record(user_id, order, status="ONERI", message=message, **common)
+            return {**base, "status": "ONERI", "order_id": order_id, "message": message, "risk": risk.as_dict()}
+        if not risk.approved:
+            order_id = self._record(user_id, order, status="REDDEDILDI", message=risk.summary, **common)
+            return {**base, "status": "REDDEDILDI", "order_id": order_id, "message": risk.summary, "risk": risk.as_dict()}
+        if level == "onayli":
+            message = f"{symbol} için {side} emri hazırlandı ve onayınızı bekliyor."
+            order_id = self._record(user_id, order, status="ONAY_BEKLIYOR", message=message, **common)
+            return {**base, "status": "ONAY_BEKLIYOR", "order_id": order_id, "message": message, "risk": risk.as_dict()}
+        order_id = self._record(user_id, order, status="ISLENIYOR", message=None, **common)
+        try:
+            fill = self._execute(user_id, order_id, order, ip)
+        except PortfolioError as exc:
+            return {**base, "status": "HATA", "order_id": order_id, "message": exc.message, "risk": risk.as_dict()}
+        return {**base, "status": "GERCEKLESTI", "order_id": order_id, "message": fill.get("message"),
+                "risk": risk.as_dict(), "fill": fill}
+
+    def approve(self, user_id: int, order_id: int, ip: str | None = None) -> dict[str, Any]:
+        """Onay bekleyen emri güncel fiyat ve güncel risk durumuyla yeniden değerlendirip verir."""
+        record = self.portfolio.get_order(user_id, order_id)
+        if record["status"] != "ONAY_BEKLIYOR":
+            raise PortfolioError(f"Yalnızca onay bekleyen emirler onaylanabilir (mevcut durum: {record['status_label']}).", 409)
+        try:
+            order = self.price_order(user_id, record["symbol"], record["side"], record["quantity"] if not record["sell_all"] else None,
+                                     record["amount"], record["sell_all"])
+        except PortfolioError as exc:
+            self.portfolio.update_order(order_id, status="HATA", result_message=exc.message)
+            raise
+        risk = self.assess(user_id, order)
+        if not risk.approved:
+            self.portfolio.update_order(order_id, status="REDDEDILDI", risk_approved=False, risk_summary=risk.summary,
+                                        result_message=risk.summary)
+            raise OrderRejected(f"Emir onay anındaki risk kontrolünden geçemedi. {risk.summary}", order_id, risk)
+        self.portfolio.update_order(order_id, status="ISLENIYOR", risk_approved=True, risk_summary=risk.summary,
+                                    price=order.price, value_try=order.value_try)
+        fill = self._execute(user_id, order_id, order, ip)
+        return {**fill, "order_id": order_id, "risk": risk.as_dict()}
+
+    def cancel(self, user_id: int, order_id: int) -> dict[str, Any]:
+        record = self.portfolio.get_order(user_id, order_id)
+        if record["status"] == "ONAY_BEKLIYOR":
+            self.portfolio.update_order(order_id, status="IPTAL", result_message="Emir kullanıcı tarafından iptal edildi.")
+            return {"message": f"{record['symbol']} emri iptal edildi.", "order": self.portfolio.get_order(user_id, order_id)}
+        if record["status"] == "GERCEKLESTI":
+            raise PortfolioError(f"{record['symbol']} emri zaten gerçekleşti; gerçekleşmiş emir iptal edilemez.", 409)
+        raise PortfolioError(f"Bu emir iptal edilemez (mevcut durum: {record['status_label']}).", 409)
+
+    # ---------------------------------------------------------------- toplu işlemler (portföy kopyalama)
+    def guard_bulk(self, user_id: int, ip: str | None = None) -> None:
+        """Portföy kopyalama gibi çok bacaklı işlemler için acil durdurma ve günlük zarar kapısı.
+        Kopyalamanın bacakları liderin ağırlıklarını izlediği için tek emir ve sembol payı limitleri burada uygulanmaz."""
+        ctx = RiskContext(
+            equity_try=Decimal(0), position_value_try=Decimal(0),
+            daily_realized_pnl_try=self.portfolio.realized_pnl_since(user_id),
+            user_kill_switch=self.portfolio.user_kill_switch(user_id),
+            global_kill_switch=self.portfolio.global_kill_switch(),
+        )
+        risk = evaluate_gate(ctx, self.limits)
+        if not risk.approved:
+            order_id = self._record(user_id, None, symbol="PORTFOY", side=SIDE_BUY, source=SOURCE_COPY,
+                                    level=self.portfolio.automation_level(user_id), reason="Portföy kopyalama",
+                                    risk=risk, status="REDDEDILDI", message=risk.summary, ip=ip)
+            raise OrderRejected(f"Portföy kopyalama risk kontrolünden geçemedi. {risk.summary}", order_id, risk)
+
+    def record_bulk(self, user_id: int, result: dict[str, Any], ip: str | None = None) -> int:
+        executed = result.get("executed", [])
+        return self._record(user_id, None, symbol="PORTFOY", side=SIDE_BUY, source=SOURCE_COPY,
+                            level=self.portfolio.automation_level(user_id),
+                            reason=f"Portföy kopyalama: {result.get('leader', {}).get('username', '-')}"
+                                   f" ({len(executed)} varlık)",
+                            risk=None, status="GERCEKLESTI", message=result.get("message"), ip=ip)
