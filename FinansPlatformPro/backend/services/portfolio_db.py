@@ -5,13 +5,13 @@ import logging
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Callable, Iterator
 
 from sqlalchemy import (
-    CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, create_engine, event, inspect,
-    select, text,
+    Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, create_engine, event,
+    func, inspect, select, text,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -44,6 +44,15 @@ class PortfolioError(Exception):
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+TR_TZ = timezone(timedelta(hours=3))  # Türkiye saati (2016'dan beri yaz saati uygulaması yok)
+
+
+def start_of_trading_day(now: datetime | None = None) -> datetime:
+    """Günlük zarar sınırı için günün başlangıcı: Türkiye saatiyle 00:00 (UTC olarak döner)."""
+    local = (now or _now()).astimezone(TR_TZ)
+    return datetime.combine(local.date(), dtime.min, tzinfo=TR_TZ).astimezone(timezone.utc)
 
 
 def _d(value: Any) -> Decimal:
@@ -89,6 +98,9 @@ class User(Base):
     pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     credential_kind: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)  # "password" | NULL (eski)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Otomasyon seviyesi: "oneri" | "onayli" | "otomatik" (NULL → "oneri"); hesap bazlı acil durdurma
+    automation_level: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
+    kill_switch: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     holdings: Mapped[list["Holding"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -135,7 +147,55 @@ class SecurityLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class OrderAudit(Base):
+    """Emir denetim kaydı: kim, ne, neden, risk sonucu ve gerçekleşme sonucu. Her emir (öneri dahil) bir satırdır."""
+    __tablename__ = "order_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(20))            # kullanici | yapay_zeka | kopyalama
+    automation_level: Mapped[str] = mapped_column(String(10))
+    broker: Mapped[str] = mapped_column(String(20))
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(3))               # AL | SAT
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 6), nullable=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
+    sell_all: Mapped[bool] = mapped_column(Boolean, default=False)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    value_try: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)          # neden (kullanıcı notu / AI özeti)
+    risk_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    risk_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    result_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    filled_quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 6), nullable=True)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class SystemFlag(Base):
+    """Platform geneli anahtarlar (ör. acil durdurma). Yeniden başlatmada kaybolmaması için veritabanında tutulur."""
+    __tablename__ = "system_flags"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 KIND_LABELS = {"ALIS": "Alış", "SATIS": "Satış", "DOVIZ_TAKASI": "Döviz Takası"}
+
+AUTOMATION_LEVELS = {"oneri": "Yalnızca öneri", "onayli": "Onaylı emir", "otomatik": "Otomatik emir"}
+DEFAULT_AUTOMATION_LEVEL = "oneri"
+ORDER_STATUSES = {
+    "ONERI": "Öneri (emir verilmedi)",
+    "ONAY_BEKLIYOR": "Onay bekliyor",
+    "ISLENIYOR": "İşleniyor",
+    "REDDEDILDI": "Risk motoru reddetti",
+    "GERCEKLESTI": "Gerçekleşti",
+    "IPTAL": "İptal edildi",
+    "HATA": "Gerçekleşemedi",
+}
+GLOBAL_KILL_SWITCH = "global_kill_switch"
 
 # Denetim kaydı olay türleri ve görünen etiketleri
 SECURITY_EVENTS = {
@@ -146,6 +206,7 @@ SECURITY_EVENTS = {
     "HIZ_SINIRI_ASILDI": "İstek hız sınırı aşıldı",
     "YUKSEK_TUTARLI_ISLEM": "Yüksek tutarlı işlem",
     "BOT_ENGELLENDI": "Otomatik (bot) kayıt girişimi engellendi",
+    "ACIL_DURDURMA": "Platform acil durdurma değişikliği",
 }
 
 
@@ -154,7 +215,9 @@ INVALID_CREDENTIALS = "Kullanıcı adı veya şifre hatalı."
 _DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan kullanıcıda süre farkını azaltır
 
 # Sonradan eklenen sütunlar: eski veritabanlarına başlangıçta otomatik eklenir (geriye dönük uyumluluk)
-_ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)"}}
+# Yeni tablolar (order_audit, system_flags) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
+_ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)",
+                            "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN"}}
 
 
 def engine_options(url: str) -> dict[str, Any]:
@@ -707,3 +770,121 @@ class PortfolioService:
                 "realized_pnl": float(t.realized_pnl) if t.realized_pnl is not None else None,
                 "note": t.note, "created_at": t.created_at.isoformat() if t.created_at else None,
             } for t in rows]
+
+    # ---------------------------------------------------------------- emir altyapısı (broker / risk motoru)
+    def quote(self, symbol: str) -> tuple[Decimal, str]:
+        """Emir öncesi fiyat ve para birimi (yalnızca TRY/USD varlıklar)."""
+        return self._price(symbol)
+
+    def usdtry(self) -> Decimal:
+        return self._rate()
+
+    def holding_quantity(self, user_id: int, symbol: str) -> Decimal:
+        with self.SessionLocal() as session:
+            holding = session.execute(
+                select(Holding).where(Holding.user_id == user_id, Holding.symbol == symbol)
+            ).scalar_one_or_none()
+            return holding.quantity if holding else Decimal(0)
+
+    def _user_or_error(self, session: Session, user_id: int) -> User:
+        user = session.get(User, user_id)
+        if user is None:
+            raise PortfolioError("Kullanıcı bulunamadı.", 404)
+        return user
+
+    def automation_level(self, user_id: int) -> str:
+        with self.SessionLocal() as session:
+            return self._user_or_error(session, user_id).automation_level or DEFAULT_AUTOMATION_LEVEL
+
+    def set_automation_level(self, user_id: int, level: str) -> str:
+        if level not in AUTOMATION_LEVELS:
+            raise PortfolioError(f"Geçersiz otomasyon seviyesi. İzin verilen değerler: {', '.join(AUTOMATION_LEVELS)}.", 422)
+        with self._write_tx() as session:
+            self._locked_user(session, user_id).automation_level = level
+        return level
+
+    def user_kill_switch(self, user_id: int) -> bool:
+        with self.SessionLocal() as session:
+            return bool(self._user_or_error(session, user_id).kill_switch)
+
+    def set_user_kill_switch(self, user_id: int, active: bool) -> bool:
+        with self._write_tx() as session:
+            self._locked_user(session, user_id).kill_switch = bool(active)
+        return bool(active)
+
+    def global_kill_switch(self) -> bool:
+        with self.SessionLocal() as session:
+            flag = session.get(SystemFlag, GLOBAL_KILL_SWITCH)
+            return flag is not None and flag.value == "1"
+
+    def set_global_kill_switch(self, active: bool) -> bool:
+        with self._write_tx() as session:
+            flag = session.get(SystemFlag, GLOBAL_KILL_SWITCH)
+            if flag is None:
+                session.add(SystemFlag(key=GLOBAL_KILL_SWITCH, value="1" if active else "0"))
+            else:
+                flag.value = "1" if active else "0"
+        return bool(active)
+
+    def realized_pnl_since(self, user_id: int, since: datetime | None = None) -> Decimal:
+        """Verilen andan (varsayılan: bugün 00:00 Türkiye saati) bu yana gerçekleşen kâr/zararın TL karşılığı (USD güncel kurla)."""
+        since = since or start_of_trading_day()
+        with self.SessionLocal() as session:
+            rows = session.execute(
+                select(Transaction.currency, func.coalesce(func.sum(Transaction.realized_pnl), 0))
+                .where(Transaction.user_id == user_id, Transaction.kind == "SATIS", Transaction.created_at >= since)
+                .group_by(Transaction.currency)
+            ).all()
+        total = Decimal(0)
+        for currency, pnl in rows:
+            pnl = _d(pnl)
+            if pnl:
+                total += pnl * (self._rate() if currency == "USD" else 1)
+        return _money(total)
+
+    def record_order(self, **fields: Any) -> int:
+        """Denetim kaydı açar; `ip` verilirse yalnızca özeti saklanır."""
+        ip = fields.pop("ip", None)
+        with self._write_tx() as session:
+            row = OrderAudit(ip_hash=hash_ip(ip) if ip else None, **fields)
+            session.add(row)
+            session.flush()
+            return row.id
+
+    def update_order(self, order_id: int, **fields: Any) -> None:
+        with self._write_tx() as session:
+            row = session.get(OrderAudit, order_id)
+            if row is None:
+                raise PortfolioError("Emir kaydı bulunamadı.", 404)
+            for key, value in fields.items():
+                setattr(row, key, value)
+
+    @staticmethod
+    def _order_dict(o: OrderAudit) -> dict[str, Any]:
+        num = lambda v: float(v) if v is not None else None  # noqa: E731
+        return {
+            "id": o.id, "user_id": o.user_id, "source": o.source, "automation_level": o.automation_level,
+            "broker": o.broker, "symbol": o.symbol, "side": o.side, "quantity": num(o.quantity), "amount": num(o.amount),
+            "sell_all": bool(o.sell_all), "price": num(o.price), "currency": o.currency, "value_try": num(o.value_try),
+            "reason": o.reason, "risk_approved": o.risk_approved, "risk_summary": o.risk_summary,
+            "status": o.status, "status_label": ORDER_STATUSES.get(o.status, o.status), "result_message": o.result_message,
+            "filled_quantity": num(o.filled_quantity),
+            "created_at": o.created_at.isoformat() if o.created_at else None,
+            "updated_at": o.updated_at.isoformat() if o.updated_at else None,
+        }
+
+    def get_order(self, user_id: int, order_id: int) -> dict[str, Any]:
+        """Emir kaydı yalnızca sahibine döner; başkasının emri 'bulunamadı' olarak görünür."""
+        with self.SessionLocal() as session:
+            row = session.get(OrderAudit, order_id)
+            if row is None or row.user_id != user_id:
+                raise PortfolioError("Emir kaydı bulunamadı.", 404)
+            return self._order_dict(row)
+
+    def list_orders(self, user_id: int, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
+        with self.SessionLocal() as session:
+            query = (select(OrderAudit).where(OrderAudit.user_id == user_id)
+                     .order_by(OrderAudit.created_at.desc(), OrderAudit.id.desc()).limit(limit))
+            if status:
+                query = query.where(OrderAudit.status == status)
+            return [self._order_dict(o) for o in session.scalars(query)]

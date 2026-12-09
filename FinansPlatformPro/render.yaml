@@ -14,6 +14,8 @@ services:
         value: 3.12.10
       - key: ENV                 # production: Swagger/ReDoc kapalı, /api/v1/health yalnızca {"status": "ok"}
         value: production
+      - key: TRADING_MODE        # demo: yalnızca sanal PaperBroker. live, gerçek broker eklenmeden uygulamayı başlatmaz
+        value: demo
       - key: APP_NAME            # Marka adı (tek kaynak)
         sync: false
       - key: APP_DOMAIN          # ör. alanadiniz.com.tr
