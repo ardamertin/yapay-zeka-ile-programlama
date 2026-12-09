@@ -87,7 +87,7 @@ class Settings:
     max_parallel_downloads: int = int(os.getenv("MAX_PARALLEL_DOWNLOADS", "4"))
     warmup_enabled: bool = os.getenv("WARMUP_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
     warmup_symbols: list[str] = field(default_factory=lambda: [s.strip() for s in os.getenv(
-        "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X").split(",") if s.strip()])
+        "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X,EURTRY=X").split(",") if s.strip()])
 
     # Haber yedek kaynağı: {query}, {hl}, {gl}, {ceid} yer tutuculu RSS adresi (boş bırakılırsa kapalı)
     news_rss_template: str = os.getenv("NEWS_RSS_TEMPLATE", DEFAULT_NEWS_RSS)

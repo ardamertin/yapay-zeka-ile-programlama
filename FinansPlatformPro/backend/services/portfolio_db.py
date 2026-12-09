@@ -32,7 +32,7 @@ MIN_QTY = Decimal("0.000001")
 CURRENCIES = ("TRY", "USD")
 
 PriceProvider = Callable[[str], tuple[float, str]]  # sembol -> (fiyat, para birimi)
-FxProvider = Callable[[], float]                   # USD/TRY kuru
+FxProvider = Callable[[], float]                   # USD/TRY (veya EUR/TRY) kuru
 
 
 class PortfolioError(Exception):
@@ -178,7 +178,8 @@ def engine_options(url: str) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- servis
 class PortfolioService:
-    def __init__(self, database_url: str | None, price_provider: PriceProvider, fx_provider: FxProvider):
+    def __init__(self, database_url: str | None, price_provider: PriceProvider, fx_provider: FxProvider,
+                 eur_provider: FxProvider | None = None):
         url = normalize_database_url(database_url or settings.database_url)
         self.engine = create_engine(url, **engine_options(url))
         if url.startswith("sqlite"):
@@ -190,6 +191,7 @@ class PortfolioService:
         self.SessionLocal = sessionmaker(self.engine, expire_on_commit=False)
         self.price_provider = price_provider
         self.fx_provider = fx_provider
+        self.eur_provider = eur_provider
         self._failed_logins: dict[str, list[float]] = {}
         self._login_lock = threading.Lock()
         # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
@@ -222,6 +224,16 @@ class PortfolioService:
         if rate <= 0:
             raise PortfolioError("Geçerli bir USD/TRY kuru alınamadı.", 503)
         return rate
+
+    def _eur_rate(self) -> Decimal | None:
+        """EUR/TRY kuru yalnızca gösterim içindir; alınamazsa None döner ve istemci TL gösterimine düşer."""
+        if self.eur_provider is None:
+            return None
+        try:
+            rate = _d(self.eur_provider())
+        except Exception:
+            return None
+        return rate if rate > 0 else None
 
     def _price(self, symbol: str) -> tuple[Decimal, str]:
         price, currency = self.price_provider(symbol)
@@ -508,7 +520,8 @@ class PortfolioService:
         return result
 
     # ---------------------------------------------------------------- değerleme
-    def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal]) -> dict[str, Any]:
+    def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal],
+                 eur_rate: Decimal | None = None) -> dict[str, Any]:
         rows, holdings_try = [], Decimal(0)
         for h in holdings:
             if h.symbol not in price_cache:
@@ -535,12 +548,14 @@ class PortfolioService:
         return {
             "user": self._user_dict(user),
             "fx_rate": float(rate),
+            "eur_rate": float(eur_rate) if eur_rate is not None else None,
             "holdings": rows,
             "totals": {
                 "cash_try": float(_money(cash_try)),
                 "holdings_try": float(_money(holdings_try)),
                 "equity_try": float(_money(equity_try)),
                 "equity_usd": float(_money(equity_try / rate)),
+                "equity_eur": float(_money(equity_try / eur_rate)) if eur_rate is not None else None,
                 "initial_equity_try": float(_money(initial_try)),
                 "return_pct": float(((equity_try / initial_try - 1) * 100).quantize(Decimal("0.0001"))) + 0.0 if initial_try else 0.0,
             },
@@ -552,7 +567,7 @@ class PortfolioService:
             user = session.get(User, user_id)
             if user is None:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
-            return self._valuate(user, list(user.holdings), rate, {})
+            return self._valuate(user, list(user.holdings), rate, {}, self._eur_rate())
 
     def leaderboard(self, limit: int = 20) -> list[dict[str, Any]]:
         rate = self._rate()

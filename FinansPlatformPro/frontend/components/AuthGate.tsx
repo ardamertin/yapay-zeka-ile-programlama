@@ -15,7 +15,7 @@ const FEATURES = [
 
 /** Oturum kontrolü sürerken gösterilen yükleme ekranı. */
 export function AuthSplash() {
-  const { appName } = useApp();
+  const { appName, authNotice, skipAuthWait } = useApp();
   return (
     <div className="grid min-h-screen place-items-center">
       <div className="flex flex-col items-center gap-3 text-sm text-slate-400">
@@ -26,6 +26,14 @@ export function AuthSplash() {
         <p className="flex items-center gap-2">
           <Loader2 className="size-4 animate-spin text-electric" /> Oturum kontrol ediliyor…
         </p>
+        {authNotice && (
+          <div role="status" className="mt-1 flex max-w-xs flex-col items-center gap-2 text-center">
+            <p className="text-xs text-amber-200">{authNotice} Otomatik olarak yeniden deneniyor.</p>
+            <button className="text-xs text-electric hover:underline" onClick={skipAuthWait}>
+              Beklemeden giriş ekranına geç
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

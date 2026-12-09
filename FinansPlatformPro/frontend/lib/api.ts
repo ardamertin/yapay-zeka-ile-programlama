@@ -252,12 +252,16 @@ export interface Holding {
 export interface Portfolio {
   user: User;
   fx_rate: number;
+  /** EUR/TRY kuru (yalnızca gösterim); alınamadıysa null. */
+  eur_rate?: number | null;
   holdings: Holding[];
   totals: {
     cash_try: number;
     holdings_try: number;
     equity_try: number;
     equity_usd: number;
+    /** EUR/TRY kuru alınamadıysa null — istemci TL gösterimine düşer. */
+    equity_eur?: number | null;
     initial_equity_try: number;
     return_pct: number;
   };

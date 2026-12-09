@@ -5,6 +5,7 @@ import { ArrowDownUp, Banknote, DollarSign, RefreshCw, Star, Wallet, X } from "l
 import { useApp } from "./AppContext";
 import { AccountCard } from "./AccountCard";
 import { api, errorMessage, type MessageResponse, type Quote } from "@/lib/api";
+import { equityView } from "@/lib/currency";
 import { money, num, parseInput, pct, trendClass } from "@/lib/format";
 
 export function Sidebar() {
@@ -63,8 +64,7 @@ function WalletCards() {
   if (!user) return null;
   const t = portfolio?.totals;
   const balances = portfolio?.user.balances ?? user.balances;
-  const primaryEquity = displayCurrency === "USD" ? t?.equity_usd : t?.equity_try;
-  const secondaryEquity = displayCurrency === "USD" ? t?.equity_try : t?.equity_usd;
+  const view = equityView(t, displayCurrency);
 
   return (
     <section className="card p-4">
@@ -92,15 +92,19 @@ function WalletCards() {
       <div className="mt-2.5 rounded-xl border border-electric/30 bg-gradient-to-br from-electric/15 to-transparent p-3.5">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Toplam Net Varlık</p>
         <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
-          {t ? money(primaryEquity, displayCurrency) : "…"}
+          {t ? money(view.primary, view.primaryCurrency) : "…"}
         </p>
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-          <span className="text-slate-400">≈ {t ? money(secondaryEquity, displayCurrency === "USD" ? "TRY" : "USD") : "…"}</span>
+          <span className="text-slate-400">≈ {t ? money(view.secondary, view.secondaryCurrency) : "…"}</span>
           {t && <span className={`font-semibold ${trendClass(t.return_pct)}`}>Getiri: {pct(t.return_pct, 2, true)}</span>}
         </div>
+        {view.fallback && (
+          <p role="status" className="mt-2 text-[11px] text-amber-300">Euro kuru şu an alınamadı; tutar TL olarak gösteriliyor.</p>
+        )}
         {portfolio && (
           <p className="mt-2 border-t border-line pt-2 text-[11px] text-slate-500">
-            Canlı kur: 1 USD = {num(portfolio.fx_rate, 4)} TL · Yatırımdaki tutar: {money(t?.holdings_try, "TRY")}
+            Canlı kur: 1 USD = {num(portfolio.fx_rate, 4)} TL
+            {displayCurrency === "EUR" && portfolio.eur_rate ? ` · 1 EUR = ${num(portfolio.eur_rate, 4)} TL` : ""} · Yatırımdaki tutar: {money(t?.holdings_try, "TRY")}
           </p>
         )}
       </div>
