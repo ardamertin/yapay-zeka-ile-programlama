@@ -1,3 +1,7 @@
+# Yerel devir dosyaları (insan ↔ ajan); depoya girmez
+docs/SIRADAKI_GOREV.md
+docs/RAPOR.md
+
 .venv/
 __pycache__/
 *.pyc
