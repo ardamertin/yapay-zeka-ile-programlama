@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Eye, EyeOff, KeyRound, LogIn, LogOut, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
+import { Check, Eye, EyeOff, KeyRound, LogIn, LogOut, Palette, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Recaptcha, RECAPTCHA_SITE_KEY } from "./Recaptcha";
 import { api, errorMessage, type AuthResponse } from "@/lib/api";
 import { money } from "@/lib/format";
+import { AVATAR_CATEGORIES, AVATARS, findAvatar, type AvatarCategory } from "@/lib/avatars";
 
 // ------------------------------------------------------------------ şifre politikası (sunucudaki kuralların aynası)
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -181,7 +182,7 @@ export function AuthForm() {
             role="tab"
             aria-selected={mode === m}
             onClick={() => switchMode(m)}
-            className={`rounded-lg py-2 transition ${mode === m ? "bg-electric text-white" : "text-slate-400 hover:text-white"}`}
+            className={`rounded-lg py-2 transition ${mode === m ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
           >
             {m === "giris" ? "Giriş Yap" : "Kayıt Ol"}
           </button>
@@ -240,7 +241,7 @@ export function AuthForm() {
           <p className="rounded-lg border border-emerald/30 bg-emerald/10 px-3 py-2 text-emerald-300">
             Yeni hesabınıza <b>{money(initial.TRY, "TRY", 0)}</b> ve <b>{money(initial.USD, "USD", 0)}</b> sanal başlangıç bakiyesi tanımlanır.
           </p>
-          <p className="flex gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-blue-200">
+          <p className="flex gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-amber-200">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
             <span>
               Şifreniz <b>PBKDF2-SHA256</b> (600.000 tur) ile tuzlanıp özetlenerek saklanır; açık hâliyle hiçbir yerde tutulmaz.
@@ -260,13 +261,17 @@ export function AuthForm() {
 
 // ------------------------------------------------------------------ giriş yapılmış hesap kartı (sol panel)
 export function AccountCard() {
-  const { user, logout } = useApp();
+  const { user, logout, avatarId } = useApp();
   if (!user) return null;
+  const avatar = findAvatar(avatarId);
   return (
     <section className="card p-4">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-electric to-emerald text-sm font-bold text-white">
-          {user.display_name.slice(0, 2).toLocaleUpperCase("tr-TR")}
+        <div
+          className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-bold text-night ${avatar ? avatar.gradient : "from-electric to-amber-600"}`}
+          title={avatar?.label}
+        >
+          {avatar ? <span className="text-lg">{avatar.emoji}</span> : user.display_name.slice(0, 2).toLocaleUpperCase("tr-TR")}
         </div>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate font-semibold text-white">
@@ -279,8 +284,61 @@ export function AccountCard() {
           <LogOut className="size-4" />
         </button>
       </div>
+      <AvatarSettings />
       <PasswordSettings />
     </section>
+  );
+}
+
+function AvatarSettings() {
+  const { avatarId, setAvatar } = useApp();
+  const [opened, setOpen] = useState(false);
+  const [tab, setTab] = useState<AvatarCategory>("marvel");
+
+  if (!opened) {
+    return (
+      <button
+        className="mt-3 flex w-full items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-xs text-slate-400 transition hover:text-white"
+        onClick={() => setOpen(true)}
+      >
+        <Palette className="size-3.5" /> Avatarını seç
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-3 space-y-2 rounded-lg border border-line bg-night/50 p-3">
+      <div className="grid grid-cols-4 gap-1 rounded-lg border border-line bg-night/60 p-1 text-xs font-semibold">
+        {AVATAR_CATEGORIES.map((c) => (
+          <button
+            key={c.key}
+            onClick={() => setTab(c.key)}
+            className={`rounded-md py-1.5 transition ${tab === c.key ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-6 gap-1.5">
+        {AVATARS.filter((a) => a.category === tab).map((a) => (
+          <button
+            key={a.id}
+            title={a.label}
+            onClick={() => setAvatar(avatarId === a.id ? null : a.id)}
+            className={`grid aspect-square place-items-center rounded-lg bg-gradient-to-br text-lg transition ${a.gradient} ${
+              avatarId === a.id ? "ring-2 ring-electric ring-offset-2 ring-offset-night" : "opacity-80 hover:opacity-100"
+            }`}
+          >
+            {a.emoji}
+          </button>
+        ))}
+      </div>
+      <div className="flex justify-end">
+        <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setOpen(false)}>
+          Kapat
+        </button>
+      </div>
+    </div>
   );
 }
 

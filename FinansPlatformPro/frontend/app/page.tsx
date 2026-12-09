@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Activity, BrainCircuit, CandlestickChart, LayoutGrid, PieChart, ShieldAlert, Trophy, Wallet } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
 import { Sidebar } from "@/components/Sidebar";
+import { SettingsMenu } from "@/components/SettingsMenu";
 import { MarketTerminal } from "@/components/modules/MarketTerminal";
 import { HeatmapRadar } from "@/components/modules/HeatmapRadar";
 import { TradingDesk } from "@/components/modules/TradingDesk";
@@ -20,18 +22,47 @@ const MODULES = [
   { id: "league", label: "Yatırımcı Ligi", hint: "Portföy Kopyalama", icon: Trophy },
 ] as const;
 type ModuleId = (typeof MODULES)[number]["id"];
+const MODULE_IDS: readonly string[] = MODULES.map((m) => m.id);
 
 export default function Home() {
   const { authReady, user } = useApp();
   // Tam üyelik duvarı: oturum yoksa platformun hiçbir bileşeni (ve dolayısıyla korumalı API isteği) yüklenmez.
   if (!authReady) return <AuthSplash />;
   if (!user) return <AuthGate />;
-  return <Dashboard />;
+  return (
+    <Suspense fallback={<AuthSplash />}>
+      <Dashboard />
+    </Suspense>
+  );
 }
 
 function Dashboard() {
-  const { appName, config, backendOnline } = useApp();
-  const [active, setActive] = useState<ModuleId>("terminal");
+  const { appName, config, backendOnline, selected, selectAsset } = useApp();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const symbolApplied = useRef(false);
+
+  const pageParam = searchParams.get("page");
+  const [active, setActive] = useState<ModuleId>(
+    (MODULE_IDS.includes(pageParam ?? "") ? (pageParam as ModuleId) : "terminal"),
+  );
+
+  // URL'deki sembol (varsa) bir kez uygulanır; F5 yenilemede seçili varlık böyle korunur.
+  useEffect(() => {
+    if (symbolApplied.current) return;
+    symbolApplied.current = true;
+    const sym = searchParams.get("symbol");
+    if (sym && sym !== selected.symbol) selectAsset({ symbol: sym, name: sym });
+  }, [searchParams, selectAsset, selected.symbol]);
+
+  // Aktif modül ya da seçili varlık değiştiğinde adres çubuğu güncellenir (geçmişe yeni girdi eklemeden).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    params.set("page", active);
+    params.set("symbol", selected.symbol);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [active, selected.symbol, pathname, router]);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -39,14 +70,22 @@ function Dashboard() {
 
       <header className="border-b border-line bg-night/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div className="flex items-center gap-3">
-            <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-electric to-emerald shadow-[0_0_24px_-4px_rgba(59,130,246,0.8)]">
-              <Activity className="size-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight text-white">{appName}</h1>
-              <p className="text-[11px] text-slate-400">Yapay Zekâ Destekli Finans Terminali</p>
-            </div>
+          <div className="flex items-center gap-2">
+            <SettingsMenu items={[...MODULES]} active={active} onNavigate={(id) => setActive(id as ModuleId)} />
+            <button
+              onClick={() => setActive("terminal")}
+              className="flex items-center gap-3 rounded-xl text-left transition hover:opacity-80"
+              title="Ana sayfaya dön"
+              aria-label="Ana sayfaya dön"
+            >
+              <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_24px_-4px_rgba(240,185,11,0.8)]">
+                <Activity className="size-5 text-night" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold tracking-tight text-white">{appName}</h1>
+                <p className="text-[11px] text-slate-400">Yapay Zekâ Destekli Finans Terminali</p>
+              </div>
+            </button>
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="hidden items-center gap-1.5 text-slate-400 sm:flex">

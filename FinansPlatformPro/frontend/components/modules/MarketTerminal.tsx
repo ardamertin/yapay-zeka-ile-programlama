@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BrainCircuit, CandlestickChart, Gauge, Search, ShoppingCart, Sparkles, TriangleAlert } from "lucide-react";
+import { BrainCircuit, CandlestickChart, Gauge, Search, ShoppingCart, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, DecisionBadge, Disclaimer, Empty, ErrorNote, Loading, Skeleton, SkeletonLines, Stat } from "../ui";
 import { CandleChart, type Overlays } from "../charts/CandleChart";
@@ -38,7 +38,7 @@ const OVERLAY_LABELS: { key: keyof Overlays; label: string; color: string }[] = 
 ];
 
 export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
-  const { selected, selectAsset } = useApp();
+  const { selected, selectAsset, toggleWatchlist, isWatchlisted } = useApp();
   const [category, setCategory] = useState("bist");
   const [period, setPeriod] = useState("1y");
   const [overlays, setOverlays] = useState<Overlays>({ ema9: true, ema21: true, bollinger: true, anomalies: true, volume: true });
@@ -106,6 +106,14 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
               <h2 className="truncate text-lg font-bold text-white">{chart.data?.name ?? selected.name}</h2>
               <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-xs text-slate-400">{selected.symbol}</span>
               {chart.data && <span className="text-xs text-slate-500">{chart.data.category} · {chart.data.currency}</span>}
+              <button
+                onClick={() => toggleWatchlist(selected.symbol)}
+                title={isWatchlisted(selected.symbol) ? "İzleme listesinden çıkar" : "İzleme listesine ekle"}
+                aria-label={isWatchlisted(selected.symbol) ? "İzleme listesinden çıkar" : "İzleme listesine ekle"}
+                className="text-slate-500 transition hover:text-electric"
+              >
+                <Star className={`size-4 ${isWatchlisted(selected.symbol) ? "fill-electric text-electric" : ""}`} />
+              </button>
             </div>
             {q && (
               <div className="mt-1 flex flex-wrap items-baseline gap-3">
@@ -123,7 +131,7 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
                 <button
                   key={p.value}
                   onClick={() => setPeriod(p.value)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${period === p.value ? "bg-electric text-white" : "text-slate-400 hover:text-white"}`}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${period === p.value ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
                 >
                   {p.label}
                 </button>
@@ -284,7 +292,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
             </div>
           </div>
           {pending && (
-            <p className="mb-3 flex items-center gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-[11px] text-blue-200">
+            <p className="mb-3 flex items-center gap-2 rounded-lg border border-electric/30 bg-electric/10 px-3 py-2 text-[11px] text-amber-200">
               <span className="size-1.5 animate-pulse rounded-full bg-electric" />
               Haber duygusu analizi arka planda hazırlanıyor; birkaç saniye içinde karara eklenecek{refreshing ? "…" : "."}
             </p>

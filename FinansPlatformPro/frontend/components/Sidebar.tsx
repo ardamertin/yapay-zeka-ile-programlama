@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDownUp, Banknote, DollarSign, RefreshCw, Wallet } from "lucide-react";
+import { ArrowDownUp, Banknote, DollarSign, RefreshCw, Star, Wallet, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { AccountCard } from "./AccountCard";
 import { api, errorMessage, type MessageResponse, type Quote } from "@/lib/api";
@@ -12,17 +12,59 @@ export function Sidebar() {
     <aside className="flex flex-col gap-4">
       <AccountCard />
       <WalletCards />
+      <WatchlistCard />
       <FxDesk />
     </aside>
   );
 }
 
+function WatchlistCard() {
+  const { watchlist, toggleWatchlist, selectAsset, selected } = useApp();
+  return (
+    <section className="card p-4">
+      <h2 className="card-title mb-2">
+        <Star className="size-4 text-electric" /> İzleme Listesi
+      </h2>
+      {watchlist.length === 0 ? (
+        <p className="text-xs text-slate-500">
+          Terminaldeki yıldız ikonuna tıklayarak enstrümanları favori izleme listenize ekleyin.
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {watchlist.map((symbol) => (
+            <li key={symbol} className="flex items-center gap-1.5">
+              <button
+                onClick={() => selectAsset({ symbol, name: symbol })}
+                className={`flex-1 truncate rounded-lg border px-2.5 py-1.5 text-left font-mono text-xs transition ${
+                  selected.symbol === symbol ? "border-electric bg-electric/10 text-white" : "border-line bg-night/40 text-slate-300 hover:border-slate-600"
+                }`}
+              >
+                {symbol.replace(".IS", "")}
+              </button>
+              <button
+                onClick={() => toggleWatchlist(symbol)}
+                title="İzleme listesinden çıkar"
+                aria-label="İzleme listesinden çıkar"
+                className="shrink-0 text-slate-500 transition hover:text-red-400"
+              >
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function WalletCards() {
-  const { user, portfolio, refreshPortfolio } = useApp();
+  const { user, portfolio, refreshPortfolio, displayCurrency } = useApp();
   const [spinning, setSpinning] = useState(false);
   if (!user) return null;
   const t = portfolio?.totals;
   const balances = portfolio?.user.balances ?? user.balances;
+  const primaryEquity = displayCurrency === "USD" ? t?.equity_usd : t?.equity_try;
+  const secondaryEquity = displayCurrency === "USD" ? t?.equity_try : t?.equity_usd;
 
   return (
     <section className="card p-4">
@@ -49,9 +91,11 @@ function WalletCards() {
       </div>
       <div className="mt-2.5 rounded-xl border border-electric/30 bg-gradient-to-br from-electric/15 to-transparent p-3.5">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Toplam Net Varlık</p>
-        <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">{t ? money(t.equity_try, "TRY") : "…"}</p>
+        <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+          {t ? money(primaryEquity, displayCurrency) : "…"}
+        </p>
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-          <span className="text-slate-400">≈ {t ? money(t.equity_usd, "USD") : "…"}</span>
+          <span className="text-slate-400">≈ {t ? money(secondaryEquity, displayCurrency === "USD" ? "TRY" : "USD") : "…"}</span>
           {t && <span className={`font-semibold ${trendClass(t.return_pct)}`}>Getiri: {pct(t.return_pct, 2, true)}</span>}
         </div>
         {portfolio && (

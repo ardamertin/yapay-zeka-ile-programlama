@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --color-night: #060913;
-  --color-glass: #0d1322;
-  --color-line: #1e293b;
-  --color-electric: #3b82f6;
+  --color-night: #0b0e11;
+  --color-glass: #161a1e;
+  --color-line: #2b3139;
+  --color-electric: #f0b90b;
   --color-emerald: #10b981;
   --color-coral: #ef4444;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -19,14 +19,14 @@ body {
 
 body {
   background-image:
-    radial-gradient(1200px 600px at 10% -10%, rgba(59, 130, 246, 0.10), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(16, 185, 129, 0.06), transparent 60%);
+    radial-gradient(1200px 600px at 10% -10%, rgba(240, 185, 11, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(16, 185, 129, 0.05), transparent 60%);
   background-attachment: fixed;
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-glass/80 backdrop-blur-xl shadow-[0_0_0_1px_rgba(59,130,246,0.04),0_20px_40px_-24px_rgba(0,0,0,0.8)];
+    @apply rounded-2xl border border-line bg-glass/80 backdrop-blur-xl shadow-[0_0_0_1px_rgba(240,185,11,0.04),0_20px_40px_-24px_rgba(0,0,0,0.8)];
   }
   .card-title {
     @apply flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wider text-slate-300;
@@ -38,7 +38,7 @@ body {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-electric text-white hover:bg-blue-500 shadow-[0_0_20px_-6px_rgba(59,130,246,0.7)];
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-electric text-night hover:bg-amber-400 shadow-[0_0_20px_-6px_rgba(240,185,11,0.7)];
   }
   .btn-buy {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-emerald text-white hover:bg-emerald-400;

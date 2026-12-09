@@ -96,7 +96,7 @@ export function Optimizer() {
               key={p}
               onClick={() => setProfile(p)}
               className={`rounded-md py-1.5 transition ${
-                profile === p ? (p === "dusuk" ? "bg-emerald text-white" : p === "orta" ? "bg-electric text-white" : "bg-coral text-white") : "text-slate-400 hover:text-white"
+                profile === p ? (p === "dusuk" ? "bg-emerald text-white" : p === "orta" ? "bg-electric text-night" : "bg-coral text-white") : "text-slate-400 hover:text-white"
               }`}
             >
               {profiles[p]}

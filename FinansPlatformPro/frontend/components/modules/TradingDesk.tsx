@@ -257,7 +257,7 @@ function TransactionHistory() {
                   <td className="py-2 pr-2 text-xs text-slate-400">{dateTime(t.created_at)}</td>
                   <td className="py-2 pr-2">
                     <span
-                      className={`badge ${t.kind === "ALIS" ? "bg-emerald/15 text-emerald-400" : t.kind === "SATIS" ? "bg-coral/15 text-red-400" : "bg-electric/15 text-blue-300"}`}
+                      className={`badge ${t.kind === "ALIS" ? "bg-emerald/15 text-emerald-400" : t.kind === "SATIS" ? "bg-coral/15 text-red-400" : "bg-electric/15 text-amber-300"}`}
                     >
                       {t.kind_label}
                     </span>

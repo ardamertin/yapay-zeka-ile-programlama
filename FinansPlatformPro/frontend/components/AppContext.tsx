@@ -19,6 +19,8 @@ interface SelectedAsset {
   name: string;
 }
 
+type DisplayCurrency = "TRY" | "USD" | "EUR";
+
 interface AppState {
   appName: string;
   config: AppConfig | null;
@@ -34,11 +36,28 @@ interface AppState {
   selected: SelectedAsset;
   selectAsset: (asset: SelectedAsset) => void;
   notify: (text: string, kind?: ToastKind) => void;
+  /** Hamburger menüsündeki görünüm para birimi tercihi (cüzdan özetinde hangi tutarın öncelikli gösterileceği). */
+  displayCurrency: DisplayCurrency;
+  setDisplayCurrency: (c: DisplayCurrency) => void;
+  /** Profil avatarı (Marvel/Disney/Dizi/Anime kategorili 24 seçenekten biri); kullanıcıya özel saklanır. */
+  avatarId: string | null;
+  setAvatar: (id: string | null) => void;
+  /** Profil biyografisi; kullanıcıya özel saklanır. */
+  bio: string;
+  setBio: (text: string) => void;
+  /** Favori izleme listesi (Watchlist); kullanıcıya özel saklanır. */
+  watchlist: string[];
+  toggleWatchlist: (symbol: string) => void;
+  isWatchlisted: (symbol: string) => boolean;
 }
 
 const Ctx = createContext<AppState | null>(null);
 const USER_KEY = "fc.user_id";
 const TOKEN_KEY = "fc.token";
+const CURRENCY_KEY = "fc.currency";
+const AVATAR_PREFIX = "fc.avatar.";
+const BIO_PREFIX = "fc.bio.";
+const WATCHLIST_PREFIX = "fc.watchlist.";
 
 export function useApp(): AppState {
   const ctx = useContext(Ctx);
@@ -54,6 +73,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioVersion, setPortfolioVersion] = useState(0);
   const [selected, setSelected] = useState<SelectedAsset>({ symbol: "THYAO.IS", name: "Türk Hava Yolları" });
+  const [displayCurrency, setDisplayCurrencyState] = useState<DisplayCurrency>("TRY");
+  const [avatarId, setAvatarIdState] = useState<string | null>(null);
+  const [bio, setBioState] = useState("");
+  const [watchlist, setWatchlist] = useState<string[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
   const userRef = useRef<User | null>(null);
@@ -73,6 +96,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.title = `${appName} — Yapay Zekâ Destekli Finans Terminali`;
   }, [appName]);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(CURRENCY_KEY);
+      if (stored === "TRY" || stored === "USD" || stored === "EUR") setDisplayCurrencyState(stored);
+    } catch {}
+  }, []);
+
+  const setDisplayCurrency = useCallback((c: DisplayCurrency) => {
+    setDisplayCurrencyState(c);
+    try {
+      localStorage.setItem(CURRENCY_KEY, c);
+    } catch {}
+  }, []);
+
+  const setAvatar = useCallback((id: string | null) => {
+    setAvatarIdState(id);
+    const current = userRef.current;
+    if (!current) return;
+    try {
+      if (id) localStorage.setItem(AVATAR_PREFIX + current.id, id);
+      else localStorage.removeItem(AVATAR_PREFIX + current.id);
+    } catch {}
+  }, []);
+
+  const setBio = useCallback((text: string) => {
+    setBioState(text);
+    const current = userRef.current;
+    if (!current) return;
+    try {
+      if (text) localStorage.setItem(BIO_PREFIX + current.id, text);
+      else localStorage.removeItem(BIO_PREFIX + current.id);
+    } catch {}
+  }, []);
+
+  const toggleWatchlist = useCallback((symbol: string) => {
+    setWatchlist((old) => {
+      const next = old.includes(symbol) ? old.filter((s) => s !== symbol) : [...old, symbol];
+      const current = userRef.current;
+      if (current) {
+        try {
+          localStorage.setItem(WATCHLIST_PREFIX + current.id, JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
+  }, []);
+
+  const isWatchlisted = useCallback((symbol: string) => watchlist.includes(symbol), [watchlist]);
+
+  // Giriş yapan kullanıcı değiştiğinde o kullanıcıya özel kayıtlı avatar/biyografi/izleme listesi yüklenir.
+  useEffect(() => {
+    if (!user) {
+      setAvatarIdState(null);
+      setBioState("");
+      setWatchlist([]);
+      return;
+    }
+    try {
+      setAvatarIdState(localStorage.getItem(AVATAR_PREFIX + user.id));
+      setBioState(localStorage.getItem(BIO_PREFIX + user.id) ?? "");
+      const rawList = localStorage.getItem(WATCHLIST_PREFIX + user.id);
+      setWatchlist(rawList ? (JSON.parse(rawList) as string[]) : []);
+    } catch {
+      setAvatarIdState(null);
+      setBioState("");
+      setWatchlist([]);
+    }
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const notify = useCallback((text: string, kind: ToastKind = "info") => {
     const id = ++toastId.current;
@@ -176,9 +268,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
-      selected, selectAsset: setSelected, notify,
+      selected, selectAsset: setSelected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
+      bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
     }),
-    [appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio, selected, notify],
+    [
+      appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
+      selected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
+      bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
+    ],
   );
 
   return (

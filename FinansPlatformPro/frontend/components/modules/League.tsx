@@ -95,7 +95,7 @@ export function League() {
                             <ChevronDown className={`size-3.5 text-slate-500 transition ${open === r.user_id ? "rotate-180" : ""}`} />
                             <span>
                               <span className="font-semibold text-white">{r.display_name}</span>
-                              {self && <span className="ml-1.5 rounded bg-electric/20 px-1 text-[10px] text-blue-300">Siz</span>}
+                              {self && <span className="ml-1.5 rounded bg-electric/20 px-1 text-[10px] text-amber-300">Siz</span>}
                               <span className="block text-xs text-slate-500">@{r.username}</span>
                             </span>
                           </button>
