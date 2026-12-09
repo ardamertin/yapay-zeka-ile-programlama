@@ -442,6 +442,10 @@ def get_usdtry() -> float:
     return float(get_quote("USDTRY=X")["price"])
 
 
+def get_eurtry() -> float:
+    return float(get_quote("EURTRY=X")["price"])
+
+
 def get_market_overview(category: str | None = None) -> dict[str, Any]:
     if category is not None and category not in CATALOG:
         raise MarketDataError(f"Geçersiz kategori: '{category}'. Geçerli değerler: {', '.join(CATALOG)}.", 400)

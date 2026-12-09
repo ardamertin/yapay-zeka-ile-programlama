@@ -6,6 +6,7 @@ import {
   api, ApiError, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
 } from "@/lib/api";
 import { clearCache, readCache, writeCache } from "@/lib/cache";
+import type { DisplayCurrency } from "@/lib/currency";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -19,7 +20,6 @@ interface SelectedAsset {
   name: string;
 }
 
-type DisplayCurrency = "TRY" | "USD" | "EUR";
 
 interface AppState {
   appName: string;

@@ -44,7 +44,7 @@ def market_price_provider(symbol: str) -> tuple[float, str]:
 
 
 def create_portfolio_service(database_url: str | None = None) -> PortfolioService:
-    return PortfolioService(database_url or settings.database_url, market_price_provider, market_data.get_usdtry)
+    return PortfolioService(database_url or settings.database_url, market_price_provider, market_data.get_usdtry, market_data.get_eurtry)
 
 
 @asynccontextmanager

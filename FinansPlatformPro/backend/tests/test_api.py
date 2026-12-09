@@ -87,6 +87,9 @@ def test_portfolio_flow(client):
     assert board["title"] == "Yatırımcı Ligi" and board["count"] == 2
     assert len(client.get(f"/api/v1/users/{u1}/transactions", headers=h1).json()) == 3
     assert client.get(f"/api/v1/users/{u1}/portfolio", headers=h2).status_code == 200  # lig için portföyler görünür
+    own = client.get(f"/api/v1/users/{u2}/portfolio", headers=h2).json()
+    assert own["eur_rate"] > 0  # sahte EURTRY=X kuru (conftest) ile aynı fiyat katmanından gelir
+    assert own["totals"]["equity_eur"] == pytest.approx(own["totals"]["equity_try"] / own["eur_rate"], abs=0.01)
     other = client.get(f"/api/v1/users/{u1}/transactions", headers=h2)  # işlem geçmişi yalnızca sahibine açık
     assert other.status_code == 401
 

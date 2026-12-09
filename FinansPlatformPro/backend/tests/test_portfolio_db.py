@@ -134,3 +134,26 @@ def test_copy_with_auto_fx_when_wallet_short(svc, prices):
     tx_kinds = {t["kind"] for t in svc.transactions(follower)}
     assert {"DOVIZ_TAKASI", "ALIS"} <= tx_kinds
     assert svc.get_portfolio(follower)["user"]["balances"]["USD"] >= 0
+
+
+def test_portfolio_equity_in_eur_uses_eurtry_rate(prices):
+    service = PortfolioService("sqlite://", lambda s: prices[s], lambda: RATE, lambda: 40.0)
+    uid = service.create_user("euro_kullanici", password=PW)["id"]
+    p = service.get_portfolio(uid)
+    equity_try = p["totals"]["equity_try"]
+    assert equity_try == 100000.0 + 10000.0 * RATE
+    assert p["eur_rate"] == 40.0
+    assert p["totals"]["equity_eur"] == round(equity_try / 40.0, 2)
+    assert p["totals"]["equity_eur"] != equity_try  # TL tutarı € işaretiyle gösterilmez
+
+
+def test_portfolio_eur_is_none_when_rate_unavailable(prices):
+    def broken():
+        raise ConnectionError("ağ yok")
+
+    for provider in (broken, lambda: 0.0, None):
+        service = PortfolioService("sqlite://", lambda s: prices[s], lambda: RATE, provider)
+        uid = service.create_user("kur_yok", password=PW)["id"]
+        p = service.get_portfolio(uid)
+        assert p["eur_rate"] is None and p["totals"]["equity_eur"] is None
+        assert p["totals"]["equity_try"] == 100000.0 + 10000.0 * RATE  # USD/TL değerlemesi etkilenmez
