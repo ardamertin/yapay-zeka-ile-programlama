@@ -6,3 +6,10 @@ __pycache__/
 .pytest_cache/
 node_modules/
 .next/
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+.env.*
+!.env.example

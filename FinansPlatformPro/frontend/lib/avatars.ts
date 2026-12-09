@@ -9,8 +9,8 @@ export interface AvatarOption {
 }
 
 export const AVATAR_CATEGORIES: { key: AvatarCategory; label: string }[] = [
-  { key: "marvel", label: "Marvel" },
-  { key: "disney", label: "Disney" },
+  { key: "marvel", label: "Süper Kahraman" },
+  { key: "disney", label: "Masal" },
   { key: "dizi", label: "Dizi" },
   { key: "anime", label: "Anime" },
 ];

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Info, XCircle, X } from "lucide-react";
 import {
-  api, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
+  api, ApiError, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
 } from "@/lib/api";
 import { clearCache, readCache, writeCache } from "@/lib/cache";
 
@@ -27,6 +27,10 @@ interface AppState {
   backendOnline: boolean;
   /** Kayıtlı oturum kontrolü tamamlandı mı? (Üyelik duvarının yanlışlıkla bir an görünmesini önler.) */
   authReady: boolean;
+  /** Oturum doğrulanamadıysa (ör. sunucu uyanıyor) bekleme ekranında gösterilecek bilgi; aksi hâlde null. */
+  authNotice: string | null;
+  /** Doğrulamayı beklemeden giriş ekranına geçer; kayıtlı oturum silinmez. */
+  skipAuthWait: () => void;
   user: User | null;
   portfolio: Portfolio | null;
   portfolioVersion: number;
@@ -39,7 +43,7 @@ interface AppState {
   /** Hamburger menüsündeki görünüm para birimi tercihi (cüzdan özetinde hangi tutarın öncelikli gösterileceği). */
   displayCurrency: DisplayCurrency;
   setDisplayCurrency: (c: DisplayCurrency) => void;
-  /** Profil avatarı (Marvel/Disney/Dizi/Anime kategorili 24 seçenekten biri); kullanıcıya özel saklanır. */
+  /** Profil avatarı (Süper Kahraman/Masal/Dizi/Anime kategorili 24 seçenekten biri); kullanıcıya özel saklanır. */
   avatarId: string | null;
   setAvatar: (id: string | null) => void;
   /** Profil biyografisi; kullanıcıya özel saklanır. */
@@ -58,6 +62,8 @@ const CURRENCY_KEY = "fc.currency";
 const AVATAR_PREFIX = "fc.avatar.";
 const BIO_PREFIX = "fc.bio.";
 const WATCHLIST_PREFIX = "fc.watchlist.";
+const SESSION_CHECK_TIMEOUT_MS = 8_000;
+const SERVER_WAKING_NOTICE = "Sunucu uyanıyor olabilir, birkaç saniye bekleyin…";
 
 export function useApp(): AppState {
   const ctx = useContext(Ctx);
@@ -70,6 +76,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [backendOnline, setBackendOnline] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const skipAuthWait = useCallback(() => setAuthReady(true), []);
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioVersion, setPortfolioVersion] = useState(0);
   const [selected, setSelected] = useState<SelectedAsset>({ symbol: "THYAO.IS", name: "Türk Hava Yolları" });
@@ -228,25 +236,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPortfolio(cached.value);
       setAuthReady(true);
     }
-    api<Portfolio>(`/api/v1/users/${stored}/portfolio`)
-      .then((p) => {
+
+    // Doğrulama en fazla SESSION_CHECK_TIMEOUT_MS bekler. Ağ hatası, zaman aşımı ve 5xx kayıtlı oturumu silmez:
+    // sunucu (ör. uykudan uyanan Render) hazır olana kadar artan aralıklarla yeniden denenir.
+    // Oturum yalnızca sunucu belirteci açıkça reddederse (401/403) silinir.
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+
+    const verify = async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
+      try {
+        const p = await api<Portfolio>(`/api/v1/users/${stored}/portfolio`, { signal: controller.signal });
+        if (cancelled) return;
         setUser(p.user);
         userRef.current = p.user;
         setPortfolio(p);
         writeCache("portfolio", p);
-      })
-      .catch(() => {
-        setAuthToken(null);
-        setUser(null);
-        userRef.current = null;
-        setPortfolio(null);
-        clearCache();
-        try {
-          localStorage.removeItem(USER_KEY);
-          localStorage.removeItem(TOKEN_KEY);
-        } catch {}
-      })
-      .finally(() => setAuthReady(true));
+        setBackendOnline(true);
+        setAuthNotice(null);
+        setAuthReady(true);
+      } catch (err) {
+        if (cancelled) return;
+        const status = err instanceof ApiError ? err.status : 0; // AbortError (zaman aşımı) → 0
+        if (status === 401 || status === 403) {
+          setAuthToken(null);
+          setUser(null);
+          userRef.current = null;
+          setPortfolio(null);
+          clearCache();
+          try {
+            localStorage.removeItem(USER_KEY);
+            localStorage.removeItem(TOKEN_KEY);
+          } catch {}
+          setAuthNotice(null);
+          setAuthReady(true);
+          return;
+        }
+        if (status === 0 || status >= 500) {
+          setBackendOnline(false);
+          setAuthNotice(SERVER_WAKING_NOTICE);
+          attempt += 1;
+          retryTimer = setTimeout(verify, Math.min(3_000 * attempt, 15_000));
+          return;
+        }
+        // Diğer 4xx: oturum korunur, yeniden denenmez; kullanıcı giriş ekranından devam edebilir.
+        setAuthNotice(null);
+        setAuthReady(true);
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+    void verify();
+    return () => {
+      cancelled = true;
+      clearTimeout(retryTimer);
+    };
   }, []);
 
   // Üyelik duvarı 401 döndürürse (belirtecin süresi dolmuş) oturum kapatılır ve giriş ekranına dönülür.
@@ -267,12 +313,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
+      appName, config, backendOnline, authReady, authNotice, skipAuthWait, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
       selected, selectAsset: setSelected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
       bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
     }),
     [
-      appName, config, backendOnline, authReady, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
+      appName, config, backendOnline, authReady, authNotice, skipAuthWait, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
       selected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
       bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
     ],
