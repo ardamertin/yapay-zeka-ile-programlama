@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle, Bot, CheckCircle2, Clock, History as HistoryIcon, ListChecks, Lock, Rocket, ShieldAlert,
   ShieldCheck, Siren, Sparkles, ThumbsDown, ThumbsUp,
@@ -85,16 +86,18 @@ function ConfirmDialog({
   onCancel: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   useEffect(() => {
     if (!open) return;
-    confirmRef.current?.focus();
+    cancelRef.current?.focus();
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
-        onCancel();
+        onCancelRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -116,11 +119,11 @@ function ConfirmDialog({
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
@@ -136,11 +139,10 @@ function ConfirmDialog({
         <h2 id="islem-merkezi-onay-baslik" className="text-sm font-semibold text-white">{title}</h2>
         <p id="islem-merkezi-onay-aciklama" className="mt-2 text-xs leading-relaxed text-slate-400">{description}</p>
         <div className="mt-4 flex gap-2">
-          <button className="btn flex-1 bg-white/10 text-slate-200 hover:bg-white/15" onClick={onCancel}>
+          <button ref={cancelRef} className="btn flex-1 bg-white/10 text-slate-200 hover:bg-white/15" onClick={onCancel}>
             {cancelLabel}
           </button>
           <button
-            ref={confirmRef}
             className={`btn flex-1 ${danger ? "bg-coral text-white hover:bg-red-500" : "btn-buy"}`}
             onClick={onConfirm}
           >
@@ -148,7 +150,8 @@ function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -247,7 +250,7 @@ function EmergencyStop({
 }: { userId: number; settings: TradingSettings | null; error: string | null; onChanged: () => void }) {
   const { notify } = useApp();
   const [busy, setBusy] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"activate" | "deactivate" | null>(null);
   const active = settings?.kill_switch ?? false;
   const globallyStopped = settings?.global_kill_switch ?? false;
   const stale = isStaleData(error, settings);
@@ -266,16 +269,13 @@ function EmergencyStop({
   }
 
   function toggle(nextActive: boolean) {
-    if (nextActive) {
-      setConfirmOpen(true);
-      return;
-    }
-    void run(false);
+    setPendingAction(nextActive ? "activate" : "deactivate");
   }
 
-  function confirmActivate() {
-    setConfirmOpen(false);
-    void run(true);
+  function confirmToggle() {
+    const nextActive = pendingAction === "activate";
+    setPendingAction(null);
+    void run(nextActive);
   }
 
   return (
@@ -309,14 +309,18 @@ function EmergencyStop({
         </button>
       )}
       <ConfirmDialog
-        open={confirmOpen}
-        title="Acil durdurmayı etkinleştir"
-        description="Acil durdurmayı etkinleştirmek üzeresiniz. Etkinleştirildiğinde hesabınızdan yeni hiçbir emir kabul edilmeyecek (mevcut pozisyonlarınız etkilenmez). Devam etmek istediğinize emin misiniz?"
-        confirmLabel="Acil Durdur"
+        open={pendingAction !== null}
+        title={pendingAction === "activate" ? "Acil durdurmayı etkinleştir" : "Acil durdurmayı kaldır"}
+        description={
+          pendingAction === "activate"
+            ? "Acil durdurmayı etkinleştirmek üzeresiniz. Etkinleştirildiğinde hesabınızdan yeni hiçbir emir kabul edilmeyecek (mevcut pozisyonlarınız etkilenmez). Devam etmek istediğinize emin misiniz?"
+            : "Acil durdurmayı kaldırmak üzeresiniz. Kaldırıldığında hesabınızdan yeni emirler, otomasyon seviyeniz ne olursa olsun, yeniden normal şekilde risk kontrolünden geçerek kabul edilmeye başlayacak. Devam etmek istediğinize emin misiniz?"
+        }
+        confirmLabel={pendingAction === "activate" ? "Acil Durdur" : "Kaldır"}
         cancelLabel="Vazgeç"
-        danger
-        onConfirm={confirmActivate}
-        onCancel={() => setConfirmOpen(false)}
+        danger={pendingAction === "activate"}
+        onConfirm={confirmToggle}
+        onCancel={() => setPendingAction(null)}
       />
     </Card>
   );
@@ -396,8 +400,11 @@ function PendingOrders({ userId, onChanged }: { userId: number; onChanged: () =>
     }
   }
 
+  const stale = isStaleData(pending.error, pending.data);
+
   return (
     <Card title="Onay Bekleyen Emirler" icon={<ListChecks className="size-4 text-electric" />}>
+      {stale && <StaleWarning className="mb-3" />}
       {pending.loading && !pending.data ? (
         <SkeletonLines lines={2} label="Onay bekleyen emirler yükleniyor…" />
       ) : pending.error && !pending.data ? (
