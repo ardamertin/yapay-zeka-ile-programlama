@@ -62,6 +62,7 @@ class BacktestParams:
     slippage_pct: float = 0.0005  # %0,05
     initial_capital: float = 100_000.0
     min_lookback: int = MIN_LOOKBACK
+    periods_per_year: int = TRADING_DAYS_PER_YEAR  # kripto gibi 7/24 piyasalar için 365 verilebilir
 
 
 @dataclass
@@ -96,6 +97,7 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
     shares = 0.0
     entry_price: float | None = None
     entry_date: pd.Timestamp | None = None
+    entry_cost: float | None = None
     pending_signal = TUT
 
     trades: list[Trade] = []
@@ -107,6 +109,7 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
             price = float(opens.iloc[i])
             if pending_signal == AL and shares == 0.0:
                 fill_price = price * (1 + params.slippage_pct)
+                entry_cost = cash  # komisyon, alınan pay sayısına yansıtılarak toplam maliyete dahil edilir
                 shares = cash / (fill_price * (1 + params.commission_pct))
                 cash = 0.0
                 entry_price, entry_date = fill_price, df.index[i]
@@ -114,10 +117,10 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
                 fill_price = price * (1 - params.slippage_pct)
                 cash = shares * fill_price * (1 - params.commission_pct)
                 shares = 0.0
-                return_pct = (fill_price / entry_price - 1) * 100
+                return_pct = (cash / entry_cost - 1) * 100
                 trades.append(Trade(_fmt_date(entry_date), round(entry_price, 6),
                                      _fmt_date(df.index[i]), round(fill_price, 6), round(return_pct, 4)))
-                entry_price, entry_date = None, None
+                entry_price, entry_date, entry_cost = None, None, None
 
         if shares > 0.0:
             days_in_market += 1
@@ -126,15 +129,42 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
 
         pending_signal = strategy(df.iloc[: i + 1]) if i >= params.min_lookback - 1 else TUT
 
-    metrics = _compute_metrics(equity_curve, trades, closes, n, days_in_market, params)
+    open_position = None
+    if shares > 0.0:
+        mark_price = float(closes.iloc[-1]) * (1 - params.slippage_pct)
+        exit_cash = shares * mark_price * (1 - params.commission_pct)
+        open_return_pct = (exit_cash / entry_cost - 1) * 100
+        open_position = {
+            "entry_date": _fmt_date(entry_date), "entry_price": round(entry_price, 6),
+            "exit_date": _fmt_date(df.index[-1]), "exit_price": round(mark_price, 6),
+            "return_pct": round(open_return_pct, 4),
+        }
+
+    metrics = _compute_metrics(equity_curve, trades, opens, closes, n, days_in_market, params)
     return {
         "metrics": metrics,
         "trades": [t.as_dict() for t in trades],
         "equity_curve": equity_curve,
+        "open_position": open_position,
     }
 
 
-def _compute_metrics(equity_curve: list[dict], trades: list[Trade], closes: pd.Series, n: int,
+def _aligned_buy_hold_return_pct(opens: pd.Series, closes: pd.Series, n: int, params: BacktestParams) -> float:
+    """Stratejinin ilk işlem yapabildiği günün açılışından başlayan, aynı komisyon/kaymayı
+    içeren al-ve-tut getirisi; stratejiyle adil bir karşılaştırma sağlar."""
+    start_idx = params.min_lookback
+    if n <= start_idx:
+        return 0.0
+    entry_fill = float(opens.iloc[start_idx]) * (1 + params.slippage_pct)
+    entry_cost = entry_fill * (1 + params.commission_pct)
+    if entry_cost <= 0:
+        return 0.0
+    exit_fill = float(closes.iloc[-1]) * (1 - params.slippage_pct)
+    exit_cash = exit_fill * (1 - params.commission_pct)
+    return (exit_cash / entry_cost - 1) * 100
+
+
+def _compute_metrics(equity_curve: list[dict], trades: list[Trade], opens: pd.Series, closes: pd.Series, n: int,
                       days_in_market: int, params: BacktestParams) -> dict[str, float | int]:
     values = np.array([pt["value"] for pt in equity_curve], dtype=float)
 
@@ -145,7 +175,7 @@ def _compute_metrics(equity_curve: list[dict], trades: list[Trade], closes: pd.S
         sharpe_ratio = 0.0
     else:
         total_return_pct = (values[-1] / values[0] - 1) * 100
-        years = n / TRADING_DAYS_PER_YEAR
+        years = n / params.periods_per_year
         if years > 0 and values[-1] > 0:
             annualized_return_pct = ((values[-1] / values[0]) ** (1 / years) - 1) * 100
         else:
@@ -158,7 +188,7 @@ def _compute_metrics(equity_curve: list[dict], trades: list[Trade], closes: pd.S
         daily_returns = np.diff(values) / values[:-1]
         daily_returns = daily_returns[np.isfinite(daily_returns)]
         if daily_returns.size > 1 and daily_returns.std(ddof=1) > 0:
-            sharpe_ratio = float(daily_returns.mean() / daily_returns.std(ddof=1) * math.sqrt(TRADING_DAYS_PER_YEAR))
+            sharpe_ratio = float(daily_returns.mean() / daily_returns.std(ddof=1) * math.sqrt(params.periods_per_year))
         else:
             sharpe_ratio = 0.0
 
@@ -170,6 +200,7 @@ def _compute_metrics(equity_curve: list[dict], trades: list[Trade], closes: pd.S
     avg_loss_pct = float(np.mean(losses)) if losses else 0.0
     time_in_market_pct = (days_in_market / n * 100) if n else 0.0
     buy_hold_return_pct = (float(closes.iloc[-1] / closes.iloc[0] - 1) * 100) if n > 1 and closes.iloc[0] > 0 else 0.0
+    buy_hold_aligned_return_pct = _aligned_buy_hold_return_pct(opens, closes, n, params)
 
     return {
         "total_return_pct": round(total_return_pct, 4),
@@ -182,4 +213,5 @@ def _compute_metrics(equity_curve: list[dict], trades: list[Trade], closes: pd.S
         "avg_loss_pct": round(avg_loss_pct, 4),
         "time_in_market_pct": round(time_in_market_pct, 2),
         "buy_hold_return_pct": round(buy_hold_return_pct, 4),
+        "buy_hold_aligned_return_pct": round(buy_hold_aligned_return_pct, 4),
     }
