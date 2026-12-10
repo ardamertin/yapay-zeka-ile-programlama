@@ -119,3 +119,7 @@ DISCLAIMER = (
     "Bu içerik yapay zekâ modelleri tarafından üretilmiştir ve yatırım tavsiyesi değildir. "
     "Yatırım kararlarınızı kendi araştırmanıza dayanarak veriniz."
 )
+
+BACKTEST_DISCLAIMER = (
+    f"{DISCLAIMER} Geçmiş performans sonuçları gelecekteki getiriyi garanti etmez."
+)

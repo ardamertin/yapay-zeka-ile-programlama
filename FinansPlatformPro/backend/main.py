@@ -20,7 +20,7 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.cache import SWRCache, submit_background
-from backend.core.config import APP_NAME, settings
+from backend.core.config import APP_NAME, BACKTEST_DISCLAIMER, settings
 from backend.core.rate_limit import (
     AuthGateMiddleware, BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter,
     rule,
@@ -31,6 +31,7 @@ from backend.core.security import (
 )
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
+from backend.services.backtest import BacktestParams, run_backtest
 from backend.services.market_data import MarketDataError
 from backend.services.brokers import create_broker, validate_trading_config
 from backend.services.order_service import OrderService
@@ -139,6 +140,7 @@ RATE_RULES = [
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
     rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
     rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
+    rule("yapay_zeka", "GET", r"^/api/v1/backtest/?$", settings.rate_limit_ai),  # geriye dönük test: AI kovasıyla aynı kota
 ]
 rate_limiter = SlidingWindowLimiter()
 
@@ -619,6 +621,44 @@ def ai_optimize(body: OptimizeRequest) -> dict[str, Any]:
     result["currency"] = "TRY"
     result["note"] = "USD cinsinden varlıklar güncel USD/TRY kuruyla TL'ye çevrilerek değerlendirilmiştir; adetler TL fiyatına göre hesaplanmıştır."
     return result
+
+
+# --------------------------------------------------------------------------- strateji / geriye dönük test
+BACKTEST_MIN_CANDLES = 60
+BacktestPeriod = Literal["1y", "2y"]
+_DEFAULT_BACKTEST_PARAMS = BacktestParams()
+
+
+def periods_per_year_for_symbol(symbol: str) -> int:
+    """Kripto piyasaları 7/24 işlem görür (365 gün); diğer varlıklarda 252 işlem günü esas alınır."""
+    is_crypto = symbol in market_data.BINANCE_SYMBOLS or market_data.asset_info(symbol)["category"] == "kripto"
+    return 365 if is_crypto else BacktestParams().periods_per_year
+
+
+@app.get("/api/v1/backtest", tags=["Strateji"])
+def backtest_endpoint(
+    symbol: str = Query(min_length=1, max_length=32),
+    period: BacktestPeriod = "1y",
+    commission_pct: float = Query(default=_DEFAULT_BACKTEST_PARAMS.commission_pct, ge=0, le=0.05),
+    slippage_pct: float = Query(default=_DEFAULT_BACKTEST_PARAMS.slippage_pct, ge=0, le=0.05),
+) -> dict[str, Any]:
+    sym = market_data.normalize_symbol(symbol)
+    df = market_data.get_history(sym, period, "1d")
+    if len(df) < BACKTEST_MIN_CANDLES:
+        raise MarketDataError(
+            f"'{sym}' için geriye dönük test yapılabilecek yeterli veri yok (en az {BACKTEST_MIN_CANDLES} mum gereklidir).",
+            400,
+        )
+    params = BacktestParams(commission_pct=commission_pct, slippage_pct=slippage_pct,
+                            periods_per_year=periods_per_year_for_symbol(sym))
+    result = run_backtest(df, params=params)
+    return {
+        "symbol": sym,
+        "period": period,
+        "periods_per_year": params.periods_per_year,
+        **result,
+        "disclaimer": BACKTEST_DISCLAIMER,
+    }
 
 
 # --------------------------------------------------------------------------- portföy
