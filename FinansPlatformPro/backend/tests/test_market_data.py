@@ -1,5 +1,6 @@
 import re
 
+import httpx
 import pandas as pd
 import pytest
 
@@ -72,9 +73,14 @@ def test_invalid_period_message():
 
 def test_overview_and_catalog():
     overview = market_data.get_market_overview("kripto")
-    assert [q["symbol"] for q in overview["kripto"]["quotes"]] == ["BTC-USD", "ETH-USD", "SOL-USD"]
+    assert [q["symbol"] for q in overview["kripto"]["quotes"]] == [
+        "BTC-USD", "ETH-USD", "SOL-USD", "BTCUSDT", "ETHUSDT",
+    ]
     catalog = market_data.list_catalog()
     assert {"bist", "abd", "endeksler", "emtia_doviz", "kripto"} <= set(catalog)
+    kripto_assets = {a["symbol"]: a["name"] for a in catalog["kripto"]["assets"]}
+    assert kripto_assets["BTCUSDT"] == "Bitcoin (Binance)"
+    assert kripto_assets["ETHUSDT"] == "Ethereum (Binance)"
     with pytest.raises(MarketDataError):
         market_data.get_market_overview("yok")
 
@@ -94,9 +100,9 @@ def test_currency_resolution():
 
 # --------------------------------------------------------------------------- sağlayıcı yönlendirmesi
 def test_binance_pairs_route_to_binance_provider():
-    assert isinstance(market_data._select_provider("BTCUSDT"), market_data.BinancePublicProvider)
-    assert isinstance(market_data._select_provider("ETHUSDT"), market_data.BinancePublicProvider)
-    assert isinstance(market_data._select_provider("SOLTRY"), market_data.BinancePublicProvider)
+    """Yönlendirme açık sembol listesine (BINANCE_SYMBOLS) göre yapılır, sonek sezgisiyle değil."""
+    for symbol in ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"):
+        assert isinstance(market_data._select_provider(symbol), market_data.BinancePublicProvider)
 
 
 def test_catalog_and_other_symbols_stay_on_yahoo():
@@ -104,6 +110,9 @@ def test_catalog_and_other_symbols_stay_on_yahoo():
     assert isinstance(market_data._select_provider("THYAO.IS"), market_data.YahooProvider)
     assert isinstance(market_data._select_provider("NVDA"), market_data.YahooProvider)
     assert isinstance(market_data._select_provider(market_data.GRAM_ALTIN), market_data.YahooProvider)
+    # Listede olmayan, kripto çiftine benzeyen semboller artık sonek sezgisiyle Binance'e yönlenmiyor.
+    assert isinstance(market_data._select_provider("SOLTRY"), market_data.YahooProvider)
+    assert isinstance(market_data._select_provider("LTCUSDT"), market_data.YahooProvider)
 
 
 # --------------------------------------------------------------------------- BinancePublicProvider
@@ -137,10 +146,71 @@ def test_binance_provider_parses_klines_into_ohlcv(monkeypatch):
     assert df.attrs.get("currency") == "USD"
 
 
-def test_binance_provider_raises_on_region_block_451(monkeypatch):
+def test_binance_provider_uses_configurable_api_base(monkeypatch):
+    monkeypatch.setattr(market_data, "BINANCE_API_BASE", "https://ozel-binance-aynasi.ornek")
+    seen_urls = []
+
+    def fake_get(url, params=None, timeout=None):
+        seen_urls.append(url)
+        return _FakeKlinesResponse(200, [[1700000000000, "1", "1", "1", "1", "1"]])
+
+    monkeypatch.setattr(market_data.httpx, "get", fake_get)
+    market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1d")
+    assert seen_urls == ["https://ozel-binance-aynasi.ornek/api/v3/klines"]
+
+
+def test_binance_provider_falls_back_to_secondary_base_on_451(monkeypatch):
+    calls = []
+
+    def fake_get(url, params=None, timeout=None):
+        calls.append(url)
+        if market_data.BINANCE_FALLBACK_API_BASE in url:
+            return _FakeKlinesResponse(200, [[1700000000000, "1", "1", "1", "1", "1"]])
+        return _FakeKlinesResponse(451, [])
+
+    monkeypatch.setattr(market_data.httpx, "get", fake_get)
+    df = market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1d")
+    assert calls[0].startswith(market_data.BINANCE_API_BASE)
+    assert calls[1].startswith(market_data.BINANCE_FALLBACK_API_BASE)
+    assert list(df["Close"]) == [1.0]
+
+
+def test_binance_provider_falls_back_to_secondary_base_on_connection_error(monkeypatch):
+    calls = []
+
+    def fake_get(url, params=None, timeout=None):
+        calls.append(url)
+        if market_data.BINANCE_FALLBACK_API_BASE in url:
+            return _FakeKlinesResponse(200, [[1700000000000, "1", "1", "1", "1", "1"]])
+        raise httpx.ConnectError("bağlantı kurulamadı")
+
+    monkeypatch.setattr(market_data.httpx, "get", fake_get)
+    df = market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1d")
+    assert len(calls) == 2
+    assert list(df["Close"]) == [1.0]
+
+
+def test_binance_provider_falls_back_to_yahoo_when_both_bases_fail(monkeypatch):
     monkeypatch.setattr(market_data.httpx, "get", lambda *a, **k: _FakeKlinesResponse(451, []))
-    with pytest.raises(Exception):
-        market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1d")
+    yahoo_calls = []
+
+    def fake_yahoo(self, symbol, period, interval):
+        yahoo_calls.append((symbol, period, interval))
+        idx = pd.date_range("2026-01-01", periods=2, freq="D")
+        return pd.DataFrame({"Open": [1, 2], "High": [1, 2], "Low": [1, 2],
+                              "Close": [1, 2], "Volume": [1, 1]}, index=idx)
+
+    monkeypatch.setattr(market_data.YahooProvider, "fetch_history", fake_yahoo)
+    df = market_data.BinancePublicProvider().fetch_history("BTCUSDT", "1y", "1d")
+    assert yahoo_calls == [("BTC-USD", "1y", "1d")]
+    assert list(df["Close"]) == [1.0, 2.0]
+
+
+def test_binance_provider_raises_turkish_error_when_unmapped_symbol_and_both_bases_fail(monkeypatch):
+    monkeypatch.setattr(market_data.httpx, "get", lambda *a, **k: _FakeKlinesResponse(451, []))
+    with pytest.raises(MarketDataError) as exc:
+        market_data.BinancePublicProvider().fetch_history("BILINMEYENUSDT", "1y", "1d")
+    assert exc.value.status_code == 503 and "ulaşılamadı" in exc.value.message
 
 
 def _fake_binance_history(self, symbol, period, interval):
