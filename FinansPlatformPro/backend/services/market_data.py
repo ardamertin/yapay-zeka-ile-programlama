@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
-import re
+import os
 import threading
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
@@ -86,6 +86,8 @@ CATALOG: dict[str, dict[str, Any]] = {
             ("BTC-USD", "Bitcoin"),
             ("ETH-USD", "Ethereum"),
             ("SOL-USD", "Solana"),
+            ("BTCUSDT", "Bitcoin (Binance)"),
+            ("ETHUSDT", "Ethereum (Binance)"),
         ],
     },
 }
@@ -226,31 +228,68 @@ class YahooProvider(MarketDataProvider):
         return df
 
 
-BINANCE_API_BASE = "https://api.binance.com"
+# BINANCE_API_BASE ortam değişkeniyle değiştirilebilir (örn. bölge engeli durumunda alternatif bir uç nokta için).
+BINANCE_API_BASE = os.getenv("BINANCE_API_BASE", "https://api.binance.com")
+# api.binance.com'a hiç ulaşılamazsa (451 bölge engeli veya bağlantı hatası) denenecek herkese açık yedek uç nokta.
+BINANCE_FALLBACK_API_BASE = "https://data-api.binance.vision"
 _BINANCE_KLINES_LIMIT = 1000  # Binance herkese açık uç nokta üst sınırı
 _BINANCE_INTERVAL_MAP = {"15m": "15m", "30m": "30m", "60m": "1h", "1h": "1h", "1d": "1d", "1wk": "1w", "1mo": "1M"}
 _BINANCE_PERIOD_DAYS = {"5d": 5, "1mo": 30, "3mo": 90, "6mo": 182, "1y": 365,
                         "2y": 730, "5y": 1825, "10y": 3650, "ytd": 365, "max": 3650}
 _BINANCE_INTERVAL_MINUTES = {"15m": 15, "30m": 30, "60m": 60, "1h": 60, "1d": 1440, "1wk": 10080, "1mo": 43200}
 
+# Binance'e yönlendirilen tek sembol kaynağı: açık liste (sonek sezgisi yanlış pozitif/negatif üretebilirdi).
+# Her Binance sembolünün Yahoo karşılığı, iki Binance uç noktasına da ulaşılamadığında son çare olarak kullanılır.
+_BINANCE_TO_YAHOO = {
+    "BTCUSDT": "BTC-USD",
+    "ETHUSDT": "ETH-USD",
+    "BNBUSDT": "BNB-USD",
+    "SOLUSDT": "SOL-USD",
+    "XRPUSDT": "XRP-USD",
+    "ADAUSDT": "ADA-USD",
+    "DOGEUSDT": "DOGE-USD",
+    "AVAXUSDT": "AVAX-USD",
+}
+BINANCE_SYMBOLS = frozenset(_BINANCE_TO_YAHOO)
+
 
 class BinancePublicProvider(MarketDataProvider):
-    """Kripto için Binance'in herkese açık, anahtarsız piyasa verisi uç noktası (mum verisi). Emir/hesap uç noktası kullanılmaz."""
+    """Kripto için Binance'in herkese açık, anahtarsız piyasa verisi uç noktası (mum verisi). Emir/hesap uç noktası
+    kullanılmaz. api.binance.com'a ulaşılamazsa (451 bölge engeli veya bağlantı hatası) data-api.binance.vision
+    denenir; o da başarısız olursa sembolün Yahoo karşılığına geri dönülür."""
 
-    def fetch_history(self, symbol: str, period: str, interval: str) -> pd.DataFrame:
+    def _klines(self, base: str, symbol: str, period: str, interval: str) -> list:
         binance_interval = _BINANCE_INTERVAL_MAP.get(interval, "1d")
         days = _BINANCE_PERIOD_DAYS.get(period, 365)
         minutes = _BINANCE_INTERVAL_MINUTES.get(interval, 1440)
         limit = min(_BINANCE_KLINES_LIMIT, max(2, int(days * 1440 / minutes) + 1))
         resp = httpx.get(
-            f"{BINANCE_API_BASE}/api/v3/klines",
+            f"{base}/api/v3/klines",
             params={"symbol": symbol, "interval": binance_interval, "limit": limit},
             timeout=settings.external_timeout,
         )
         if resp.status_code == 451:
-            logger.warning("Binance kripto verisine bölge engeli (HTTP 451): %s", symbol)
+            raise MarketDataError(f"Binance ({base}) kripto verisine bölge engeli (HTTP 451).", 451)
         resp.raise_for_status()
-        rows = resp.json()
+        return resp.json()
+
+    def fetch_history(self, symbol: str, period: str, interval: str) -> pd.DataFrame:
+        rows = None
+        for base in (BINANCE_API_BASE, BINANCE_FALLBACK_API_BASE):
+            try:
+                logger.info("Binance mum verisi isteniyor (%s): %s", base, symbol)
+                rows = self._klines(base, symbol, period, interval)
+                break
+            except Exception as exc:
+                logger.warning("Binance kaynağına ulaşılamadı (%s), sıradaki kaynak denenecek: %s — %s", base, symbol, exc)
+
+        if rows is None:
+            yahoo_symbol = _BINANCE_TO_YAHOO.get(symbol)
+            if not yahoo_symbol:
+                raise MarketDataError(f"'{symbol}' için kripto veri kaynaklarına ulaşılamadı.", 503)
+            logger.warning("Binance kaynaklarına ulaşılamadı, '%s' için Yahoo karşılığına geçiliyor: %s", symbol, yahoo_symbol)
+            return _yahoo_provider.fetch_history(yahoo_symbol, period, interval)
+
         if not rows:
             return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
         idx = pd.to_datetime([row[0] for row in rows], unit="ms")
@@ -267,19 +306,10 @@ class BinancePublicProvider(MarketDataProvider):
 
 _yahoo_provider = YahooProvider()
 _binance_provider = BinancePublicProvider()
-# BTCUSDT gibi ayraçsız, USDT/BUSD/TRY/BTC/ETH/BNB ile biten kripto çiftleri Binance'e; diğer tüm semboller Yahoo'ya gider.
-_BINANCE_SYMBOL_RE = re.compile(r"^[A-Z0-9]{5,20}$")
-_BINANCE_QUOTE_ASSETS = ("USDT", "BUSD", "FDUSD", "USDC", "TRY", "BTC", "ETH", "BNB")
-
-
-def _is_binance_pair(symbol: str) -> bool:
-    if not _BINANCE_SYMBOL_RE.match(symbol):
-        return False
-    return any(symbol != quote and symbol.endswith(quote) for quote in _BINANCE_QUOTE_ASSETS)
 
 
 def _select_provider(symbol: str) -> MarketDataProvider:
-    if symbol != GRAM_ALTIN and _is_binance_pair(symbol):
+    if symbol in BINANCE_SYMBOLS:
         return _binance_provider
     return _yahoo_provider
 
