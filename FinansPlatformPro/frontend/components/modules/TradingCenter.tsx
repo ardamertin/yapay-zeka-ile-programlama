@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
-  Bot, CheckCircle2, Clock, History as HistoryIcon, ListChecks, Lock, Rocket, ShieldAlert, ShieldCheck,
-  Siren, Sparkles, ThumbsDown, ThumbsUp,
+  AlertTriangle, Bot, CheckCircle2, Clock, History as HistoryIcon, ListChecks, Lock, Rocket, ShieldAlert,
+  ShieldCheck, Siren, Sparkles, ThumbsDown, ThumbsUp,
 } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading, Skeleton, SkeletonLines } from "../ui";
@@ -13,7 +14,9 @@ import {
 } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { dateTime, money, pct, qty } from "@/lib/format";
-import { dailyLossUsage } from "@/lib/trading";
+import { dailyLossUsage, isStaleData } from "@/lib/trading";
+
+const STALE_WARNING = "Güncel durum alınamadı, gösterilen bilgi eski olabilir.";
 
 const AUTOMATION_INFO: Record<AutomationLevel, { title: string; detail: string; icon: typeof Sparkles }> = {
   oneri: {
@@ -61,9 +64,100 @@ function statusTone(status: OrderStatus): string {
   }
 }
 
+function StaleWarning({ className = "" }: { className?: string }) {
+  return (
+    <p className={`flex items-start gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-300 ${className}`}>
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {STALE_WARNING}
+    </p>
+  );
+}
+
+// --------------------------------------------------------------------------- özel onay penceresi (window.confirm yerine)
+function ConfirmDialog({
+  open, title, description, confirmLabel = "Onayla", cancelLabel = "Vazgeç", danger, onConfirm, onCancel,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    if (!open) return;
+    cancelRef.current?.focus();
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancelRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      );
+      if (!focusable || focusable.length === 0) return;
+      const list = Array.from(focusable);
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  if (!open) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
+    >
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="islem-merkezi-onay-baslik"
+        aria-describedby="islem-merkezi-onay-aciklama"
+        className="w-full max-w-sm rounded-2xl border border-line bg-night p-4 shadow-2xl"
+      >
+        <h2 id="islem-merkezi-onay-baslik" className="text-sm font-semibold text-white">{title}</h2>
+        <p id="islem-merkezi-onay-aciklama" className="mt-2 text-xs leading-relaxed text-slate-400">{description}</p>
+        <div className="mt-4 flex gap-2">
+          <button ref={cancelRef} className="btn flex-1 bg-white/10 text-slate-200 hover:bg-white/15" onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            className={`btn flex-1 ${danger ? "bg-coral text-white hover:bg-red-500" : "btn-buy"}`}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function TradingCenter() {
   const { user } = useApp();
-  const settings = useFetch<TradingSettings>(user ? `/api/v1/users/${user.id}/trading-settings` : null, 15_000);
+  const settings = useFetch<TradingSettings>(user ? `/api/v1/users/${user.id}/trading-settings` : null, 15_000, { cache: false });
 
   if (!user) {
     return (
@@ -77,7 +171,7 @@ export function TradingCenter() {
     <div className="flex flex-col gap-4">
       <StatusStrip settings={settings.data} loading={settings.loading} error={settings.error} onRetry={settings.reload} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <EmergencyStop userId={user.id} settings={settings.data} onChanged={settings.reload} />
+        <EmergencyStop userId={user.id} settings={settings.data} error={settings.error} onChanged={settings.reload} />
         <AutomationSelector userId={user.id} settings={settings.data} onChanged={settings.reload} />
       </div>
       <PendingOrders userId={user.id} onChanged={settings.reload} />
@@ -104,9 +198,11 @@ function StatusStrip({
 
   const usage = dailyLossUsage(settings.daily_realized_pnl_try, settings.limits.max_daily_loss_try);
   const stopped = settings.kill_switch || settings.global_kill_switch;
+  const stale = isStaleData(error, settings);
 
   return (
     <Card title="Durum Şeridi" icon={<ShieldAlert className="size-4 text-electric" />}>
+      {stale && <StaleWarning className="mb-2.5" />}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-xl border border-electric/40 bg-electric/10 p-3">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">İşlem Kipi</p>
@@ -150,21 +246,16 @@ function StatusStrip({
 
 // --------------------------------------------------------------------------- 2. acil durdur
 function EmergencyStop({
-  userId, settings, onChanged,
-}: { userId: number; settings: TradingSettings | null; onChanged: () => void }) {
+  userId, settings, error, onChanged,
+}: { userId: number; settings: TradingSettings | null; error: string | null; onChanged: () => void }) {
   const { notify } = useApp();
   const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"activate" | "deactivate" | null>(null);
   const active = settings?.kill_switch ?? false;
   const globallyStopped = settings?.global_kill_switch ?? false;
+  const stale = isStaleData(error, settings);
 
-  async function toggle(nextActive: boolean) {
-    if (nextActive) {
-      const confirmed = window.confirm(
-        "Acil durdurmayı etkinleştirmek üzeresiniz. Etkinleştirildiğinde hesabınızdan yeni hiçbir emir kabul edilmeyecek " +
-          "(mevcut pozisyonlarınız etkilenmez). Devam etmek istediğinize emin misiniz?",
-      );
-      if (!confirmed) return;
-    }
+  async function run(nextActive: boolean) {
     setBusy(true);
     try {
       const res = await api<MessageResponse & { kill_switch: boolean }>(`/api/v1/users/${userId}/kill-switch`, { body: { active: nextActive } });
@@ -177,12 +268,23 @@ function EmergencyStop({
     }
   }
 
+  function toggle(nextActive: boolean) {
+    setPendingAction(nextActive ? "activate" : "deactivate");
+  }
+
+  function confirmToggle() {
+    const nextActive = pendingAction === "activate";
+    setPendingAction(null);
+    void run(nextActive);
+  }
+
   return (
     <Card title="Acil Durdurma" icon={<Siren className="size-4 text-electric" />}>
       <p className="mb-3 text-xs leading-relaxed text-slate-400">
         Acil durdurma açıldığında hesabınızdan yeni emir verilemez; otomasyon seviyeniz ne olursa olsun yapay zekâ önerileri de gönderime dönüşmez.
         Yanlışlıkla tetiklenmemesi için etkinleştirme bir onay penceresi ister.
       </p>
+      {stale && <StaleWarning className="mb-3" />}
       {globallyStopped && (
         <p className="mb-3 rounded-lg border border-coral/40 bg-coral/10 px-3 py-2 text-xs text-red-300">
           Platform genelinde acil durdurma yönetici tarafından etkinleştirildi; hesap ayarınızdan bağımsız olarak şu anda hiçbir emir kabul edilmiyor.
@@ -206,6 +308,20 @@ function EmergencyStop({
           <Siren className="size-5" /> {busy ? "İşleniyor…" : "ACİL DURDUR"}
         </button>
       )}
+      <ConfirmDialog
+        open={pendingAction !== null}
+        title={pendingAction === "activate" ? "Acil durdurmayı etkinleştir" : "Acil durdurmayı kaldır"}
+        description={
+          pendingAction === "activate"
+            ? "Acil durdurmayı etkinleştirmek üzeresiniz. Etkinleştirildiğinde hesabınızdan yeni hiçbir emir kabul edilmeyecek (mevcut pozisyonlarınız etkilenmez). Devam etmek istediğinize emin misiniz?"
+            : "Acil durdurmayı kaldırmak üzeresiniz. Kaldırıldığında hesabınızdan yeni emirler, otomasyon seviyeniz ne olursa olsun, yeniden normal şekilde risk kontrolünden geçerek kabul edilmeye başlayacak. Devam etmek istediğinize emin misiniz?"
+        }
+        confirmLabel={pendingAction === "activate" ? "Acil Durdur" : "Kaldır"}
+        cancelLabel="Vazgeç"
+        danger={pendingAction === "activate"}
+        onConfirm={confirmToggle}
+        onCancel={() => setPendingAction(null)}
+      />
     </Card>
   );
 }
@@ -266,7 +382,7 @@ function AutomationSelector({
 // --------------------------------------------------------------------------- 4. onay bekleyen emirler
 function PendingOrders({ userId, onChanged }: { userId: number; onChanged: () => void }) {
   const { notify, refreshPortfolio } = useApp();
-  const pending = useFetch<OrdersResponse>(`/api/v1/users/${userId}/orders?status=ONAY_BEKLIYOR&limit=50`, 15_000);
+  const pending = useFetch<OrdersResponse>(`/api/v1/users/${userId}/orders?status=ONAY_BEKLIYOR&limit=50`, 15_000, { cache: false });
   const [busyId, setBusyId] = useState<number | null>(null);
 
   async function act(orderId: number, action: "approve" | "cancel") {
@@ -284,8 +400,11 @@ function PendingOrders({ userId, onChanged }: { userId: number; onChanged: () =>
     }
   }
 
+  const stale = isStaleData(pending.error, pending.data);
+
   return (
     <Card title="Onay Bekleyen Emirler" icon={<ListChecks className="size-4 text-electric" />}>
+      {stale && <StaleWarning className="mb-3" />}
       {pending.loading && !pending.data ? (
         <SkeletonLines lines={2} label="Onay bekleyen emirler yükleniyor…" />
       ) : pending.error && !pending.data ? (
@@ -353,7 +472,7 @@ function PendingOrderCard({ order, busy, onApprove, onReject }: { order: OrderRe
 function OrderHistory({ userId }: { userId: number }) {
   const [status, setStatus] = useState<OrderStatus | "ALL">("ALL");
   const path = `/api/v1/users/${userId}/orders?limit=100${status === "ALL" ? "" : `&status=${status}`}`;
-  const history = useFetch<OrdersResponse>(path);
+  const history = useFetch<OrdersResponse>(path, undefined, { cache: false });
 
   return (
     <Card
