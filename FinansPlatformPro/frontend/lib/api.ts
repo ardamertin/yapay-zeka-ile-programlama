@@ -382,3 +382,49 @@ export interface OrdersResponse {
   count: number;
   orders: OrderRecord[];
 }
+
+// ------------------------------------------------------------------ geriye dönük test (backtest)
+export type BacktestPeriod = "1y" | "2y";
+
+export interface BacktestMetrics {
+  total_return_pct: number;
+  annualized_return_pct: number;
+  max_drawdown_pct: number;
+  sharpe_ratio: number;
+  trade_count: number;
+  win_rate_pct: number;
+  avg_win_pct: number;
+  avg_loss_pct: number;
+  time_in_market_pct: number;
+  buy_hold_return_pct: number;
+  buy_hold_aligned_return_pct: number;
+  /** Açık pozisyon varsa: o pozisyon piyasa fiyatından çıkış maliyetleriyle kapatılmış kabul edilirse toplam getiri. */
+  total_return_after_exit_costs_pct?: number;
+}
+export interface BacktestTrade {
+  entry_date: string;
+  entry_price: number;
+  exit_date: string;
+  exit_price: number;
+  return_pct: number;
+}
+export interface BacktestOpenPosition {
+  entry_date: string;
+  entry_price: number;
+  exit_date: string;
+  exit_price: number;
+  return_pct: number;
+}
+export interface BacktestResponse {
+  symbol: string;
+  period: BacktestPeriod;
+  periods_per_year: number;
+  metrics: BacktestMetrics;
+  trades: BacktestTrade[];
+  equity_curve: { time: string; value: number }[];
+  open_position: BacktestOpenPosition | null;
+  disclaimer: string;
+}
+
+export const getBacktest = (symbol: string, period: BacktestPeriod) =>
+  api<BacktestResponse>(`/api/v1/backtest?symbol=${encodeURIComponent(symbol)}&period=${period}`);
