@@ -1,12 +1,15 @@
-"""Piyasa verisi servisi: yfinance + TTL önbellek + Lightweight Charts uyumlu çıktı."""
+"""Piyasa verisi servisi: çoklu sağlayıcı (yfinance/Binance) + TTL önbellek + Lightweight Charts uyumlu çıktı."""
 from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
+from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+import httpx
 import numpy as np
 import pandas as pd
 from cachetools import TTLCache
@@ -195,22 +198,96 @@ def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+# --------------------------------------------------------------------------- sağlayıcılar
+class MarketDataProvider(ABC):
+    """Fiyat verisi sağlayıcı arayüzü: günlük/saatlik mum verisi (anlık fiyat buradan türetilir)."""
+
+    @abstractmethod
+    def fetch_history(self, symbol: str, period: str, interval: str) -> pd.DataFrame:
+        """Ham OHLCV verisini (Open/High/Low/Close/Volume sütunları) zaman indeksiyle döner."""
+
+
+class YahooProvider(MarketDataProvider):
+    """Mevcut yfinance mantığı; davranışı değişmedi."""
+
+    def fetch_history(self, symbol: str, period: str, interval: str) -> pd.DataFrame:
+        import yfinance as yf
+
+        ticker = yf.Ticker(symbol)
+        # İç zaman aşımı geniştir: sağlayıcının ilk oturum kurulumu ~10 sn sürebilir ve kısa iç süre boş veriyle sonuçlanır.
+        # Kullanıcının bekleme süresi `_fetch_raw` içindeki dış sınırla (EXTERNAL_TIMEOUT) korunur.
+        df = ticker.history(period=period, interval=interval, auto_adjust=False, actions=False, timeout=30)
+        try:
+            currency = (ticker.history_metadata or {}).get("currency")
+            if currency:
+                df.attrs["currency"] = currency
+        except Exception:  # pragma: no cover - meta veri isteğe bağlı
+            pass
+        return df
+
+
+BINANCE_API_BASE = "https://api.binance.com"
+_BINANCE_KLINES_LIMIT = 1000  # Binance herkese açık uç nokta üst sınırı
+_BINANCE_INTERVAL_MAP = {"15m": "15m", "30m": "30m", "60m": "1h", "1h": "1h", "1d": "1d", "1wk": "1w", "1mo": "1M"}
+_BINANCE_PERIOD_DAYS = {"5d": 5, "1mo": 30, "3mo": 90, "6mo": 182, "1y": 365,
+                        "2y": 730, "5y": 1825, "10y": 3650, "ytd": 365, "max": 3650}
+_BINANCE_INTERVAL_MINUTES = {"15m": 15, "30m": 30, "60m": 60, "1h": 60, "1d": 1440, "1wk": 10080, "1mo": 43200}
+
+
+class BinancePublicProvider(MarketDataProvider):
+    """Kripto için Binance'in herkese açık, anahtarsız piyasa verisi uç noktası (mum verisi). Emir/hesap uç noktası kullanılmaz."""
+
+    def fetch_history(self, symbol: str, period: str, interval: str) -> pd.DataFrame:
+        binance_interval = _BINANCE_INTERVAL_MAP.get(interval, "1d")
+        days = _BINANCE_PERIOD_DAYS.get(period, 365)
+        minutes = _BINANCE_INTERVAL_MINUTES.get(interval, 1440)
+        limit = min(_BINANCE_KLINES_LIMIT, max(2, int(days * 1440 / minutes) + 1))
+        resp = httpx.get(
+            f"{BINANCE_API_BASE}/api/v3/klines",
+            params={"symbol": symbol, "interval": binance_interval, "limit": limit},
+            timeout=settings.external_timeout,
+        )
+        if resp.status_code == 451:
+            logger.warning("Binance kripto verisine bölge engeli (HTTP 451): %s", symbol)
+        resp.raise_for_status()
+        rows = resp.json()
+        if not rows:
+            return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+        idx = pd.to_datetime([row[0] for row in rows], unit="ms")
+        df = pd.DataFrame({
+            "Open": [float(row[1]) for row in rows],
+            "High": [float(row[2]) for row in rows],
+            "Low": [float(row[3]) for row in rows],
+            "Close": [float(row[4]) for row in rows],
+            "Volume": [float(row[5]) for row in rows],
+        }, index=idx)
+        df.attrs["currency"] = "USD"
+        return df
+
+
+_yahoo_provider = YahooProvider()
+_binance_provider = BinancePublicProvider()
+# BTCUSDT gibi ayraçsız, USDT/BUSD/TRY/BTC/ETH/BNB ile biten kripto çiftleri Binance'e; diğer tüm semboller Yahoo'ya gider.
+_BINANCE_SYMBOL_RE = re.compile(r"^[A-Z0-9]{5,20}$")
+_BINANCE_QUOTE_ASSETS = ("USDT", "BUSD", "FDUSD", "USDC", "TRY", "BTC", "ETH", "BNB")
+
+
+def _is_binance_pair(symbol: str) -> bool:
+    if not _BINANCE_SYMBOL_RE.match(symbol):
+        return False
+    return any(symbol != quote and symbol.endswith(quote) for quote in _BINANCE_QUOTE_ASSETS)
+
+
+def _select_provider(symbol: str) -> MarketDataProvider:
+    if symbol != GRAM_ALTIN and _is_binance_pair(symbol):
+        return _binance_provider
+    return _yahoo_provider
+
+
 # --------------------------------------------------------------------------- veri çekme
 def _download(symbol: str, period: str, interval: str) -> pd.DataFrame:
-    """Tek dış veri kaynağı noktası (testlerde monkeypatch edilir)."""
-    import yfinance as yf
-
-    ticker = yf.Ticker(symbol)
-    # İç zaman aşımı geniştir: sağlayıcının ilk oturum kurulumu ~10 sn sürebilir ve kısa iç süre boş veriyle sonuçlanır.
-    # Kullanıcının bekleme süresi `_fetch_raw` içindeki dış sınırla (EXTERNAL_TIMEOUT) korunur.
-    df = ticker.history(period=period, interval=interval, auto_adjust=False, actions=False, timeout=30)
-    try:
-        currency = (ticker.history_metadata or {}).get("currency")
-        if currency:
-            df.attrs["currency"] = currency
-    except Exception:  # pragma: no cover - meta veri isteğe bağlı
-        pass
-    return df
+    """Tek dış veri kaynağı noktası (testlerde monkeypatch edilir); sembole göre sağlayıcıya yönlendirir."""
+    return _select_provider(symbol).fetch_history(symbol, period, interval)
 
 
 def _gram_altin_history(period: str, interval: str) -> pd.DataFrame:
