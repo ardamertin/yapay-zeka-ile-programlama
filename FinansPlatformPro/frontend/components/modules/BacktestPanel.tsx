@@ -6,8 +6,9 @@ import { FlaskConical, History as HistoryIcon, Info, LineChart, Play, TrendingUp
 import { useApp } from "../AppContext";
 import { Card, Disclaimer, Empty, ErrorNote, Loading, Stat } from "../ui";
 import { chartTheme } from "../charts/CandleChart";
-import { ApiError, errorMessage, getBacktest, type BacktestPeriod, type BacktestResponse } from "@/lib/api";
-import { effectiveStrategyReturn, formatPct, summarizeBacktest, type BacktestVerdict } from "@/lib/backtest";
+import { ApiError, errorMessage, getBacktest, type BacktestPeriod, type BacktestResponse, type Catalog } from "@/lib/api";
+import { backtestAssumptions, effectiveStrategyReturn, formatPct, summarizeBacktest, type BacktestTone } from "@/lib/backtest";
+import { useFetch } from "@/lib/hooks";
 import { num, price } from "@/lib/format";
 
 const PERIODS: { value: BacktestPeriod; label: string }[] = [
@@ -15,16 +16,16 @@ const PERIODS: { value: BacktestPeriod; label: string }[] = [
   { value: "2y", label: "2 Yıl" },
 ];
 
-const MIN_RELIABLE_TRADE_COUNT = 10;
 const RATE_LIMIT_MESSAGE = "Çok fazla test isteği gönderildi. Lütfen bir süre bekleyip tekrar deneyin.";
 const SIMULATION_NOTE = "Bu bir sanal simülasyondur, gerçek işlem yapmaz.";
+const SCOPE_NOTE = "Sonuç tek bir varlık ve tek bir dönem için geçerlidir; geleceğe dair kanıt değildir.";
 
-const VERDICT_INFO: Record<BacktestVerdict, { label: string; tone: string }> = {
-  ustun: { label: "Strateji al-tut'tan daha iyi sonuç verdi", tone: "border-emerald/40 bg-emerald/10 text-emerald-400" },
-  benzer: { label: "Strateji al-tut ile benzer sonuç verdi", tone: "border-line bg-white/5 text-slate-300" },
-  zayif: { label: "Strateji al-tut'un gerisinde kaldı", tone: "border-coral/40 bg-coral/10 text-red-400" },
+const TONE_CLASSES: Record<BacktestTone, string> = {
+  olumlu: "border-emerald/40 bg-emerald/10 text-emerald-400",
+  notr: "border-line bg-white/5 text-slate-300",
+  uyari: "border-amber-400/40 bg-amber-400/10 text-amber-300",
+  olumsuz: "border-coral/40 bg-coral/10 text-red-400",
 };
-const NEUTRAL_TONE = "border-line bg-white/5 text-slate-300";
 
 const signedTone = (n: number) => (n > 0 ? "text-emerald-400" : n < 0 ? "text-red-400" : "text-white");
 
@@ -71,6 +72,58 @@ function EquityChart({ curve, baseline }: { curve: BacktestResponse["equity_curv
   return <div ref={box} className="h-[260px] w-full sm:h-[320px]" />;
 }
 
+/** Canlı Piyasa ile aynı katalog verisinden kategori + varlık seçimi; seçim uygulama genelindeki seçili varlığı günceller. */
+function AssetPicker({ disabled }: { disabled: boolean }) {
+  const { selected, selectAsset } = useApp();
+  const catalog = useFetch<Catalog>("/api/v1/market/catalog");
+  const [category, setCategory] = useState<string | null>(null);
+
+  const categories = useMemo(() => Object.entries(catalog.data ?? {}), [catalog.data]);
+  const containing = categories.find(([, c]) => c.assets.some((a) => a.symbol === selected.symbol))?.[0];
+  const active = category ?? containing ?? categories[0]?.[0] ?? null;
+  const assets = active ? catalog.data?.[active]?.assets ?? [] : [];
+
+  if (catalog.loading && !catalog.data) return <Loading text="Varlık listesi yükleniyor…" className="py-3" />;
+  if (catalog.error && !catalog.data) return <ErrorNote text={catalog.error} onRetry={catalog.reload} />;
+
+  return (
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-slate-400">Kategori</p>
+      <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Varlık kategorisi">
+        {categories.map(([key, c]) => (
+          <button
+            key={key}
+            onClick={() => setCategory(key)}
+            disabled={disabled}
+            aria-pressed={active === key}
+            className={`chip ${active === key ? "border-electric bg-electric/15 text-white" : "border-line text-slate-400 hover:text-white"}`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs font-medium text-slate-400">Varlık</p>
+      <div className="mt-1 flex max-h-[168px] flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label="Varlık">
+        {assets.map((a) => (
+          <button
+            key={a.symbol}
+            onClick={() => selectAsset(a)}
+            disabled={disabled}
+            title={a.name}
+            aria-pressed={selected.symbol === a.symbol}
+            className={`rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+              selected.symbol === a.symbol ? "border-electric bg-electric/10 text-white" : "border-line bg-night/40 text-slate-300 hover:border-slate-600"
+            }`}
+          >
+            <span className="block font-mono font-semibold">{a.symbol.replace(".IS", "")}</span>
+            <span className="block max-w-[140px] truncate text-[10px] text-slate-500">{a.name}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function BacktestPanel() {
   const { selected } = useApp();
   const [period, setPeriod] = useState<BacktestPeriod>("1y");
@@ -113,19 +166,18 @@ export function BacktestPanel() {
   const baseline = useMemo(() => (result ? initialCapital(result) : null), [result]);
   const trades = useMemo(() => (result ? [...result.trades].reverse() : []), [result]);
 
-  const lowTradeCount = result ? result.metrics.trade_count < MIN_RELIABLE_TRADE_COUNT : false;
-  const verdictTone = summary ? (summary.verdict === "ustun" && lowTradeCount ? NEUTRAL_TONE : VERDICT_INFO[summary.verdict].tone) : "";
 
   return (
     <div className="flex flex-col gap-4">
       <Card title="Strateji Testi" icon={<FlaskConical className="size-4 text-electric" />}>
         <p className="mb-3 text-xs leading-relaxed text-slate-400">
           EMA ve Bollinger bantlarına dayalı kural tabanlı stratejiyi seçili varlığın geçmiş fiyatları üzerinde sınar ve
-          al-tut ile karşılaştırır. Varlığı soldaki listeden değiştirebilirsiniz.
+          al-tut ile karşılaştırır. Test edilecek varlığı aşağıdan seçin; seçiminiz diğer modüllerde de geçerli olur.
         </p>
-        <div className="flex flex-wrap items-end gap-3">
+        <AssetPicker disabled={loading} />
+        <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-400">Varlık</p>
+            <p className="text-xs font-medium text-slate-400">Seçili varlık</p>
             <p className="mt-1 truncate font-mono text-base font-semibold text-white" title={selected.name}>
               {selected.symbol}
             </p>
@@ -181,15 +233,20 @@ export function BacktestPanel() {
       {!loading && result && summary && (
         <>
           <Card title={`Özet · ${result.symbol}`} icon={<TrendingUp className="size-4 text-electric" />}>
-            <div className={`rounded-xl border px-3 py-2 text-sm font-semibold ${verdictTone}`}>
-              {VERDICT_INFO[summary.verdict].label}
-              {summary.verdict === "ustun" && lowTradeCount && " (işlem sayısı az olduğu için temkinli değerlendirin)"}
+            <div className={`rounded-xl border px-3 py-2 text-sm font-semibold ${TONE_CLASSES[summary.tone]}`}>
+              {summary.headline}
             </div>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-xs leading-relaxed text-slate-300">
               {summary.messages.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>
+            <div className="mt-3 rounded-xl border border-line bg-night/50 px-3 py-2 text-xs leading-relaxed text-slate-300">
+              {backtestAssumptions()}
+            </div>
+            <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-300/90">
+              <Info className="mt-0.5 size-3.5 shrink-0" /> {SCOPE_NOTE}
+            </p>
           </Card>
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
