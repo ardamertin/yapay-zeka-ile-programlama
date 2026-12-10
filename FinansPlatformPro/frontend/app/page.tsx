@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Activity, BrainCircuit, CandlestickChart, LayoutGrid, PieChart, ShieldAlert, Trophy, Wallet } from "lucide-react";
+import { Activity, BrainCircuit, CandlestickChart, LayoutGrid, PieChart, ShieldAlert, Siren, Trophy, Wallet } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
@@ -13,11 +13,13 @@ import { HeatmapRadar } from "@/components/modules/HeatmapRadar";
 import { TradingDesk } from "@/components/modules/TradingDesk";
 import { Optimizer } from "@/components/modules/Optimizer";
 import { League } from "@/components/modules/League";
+import { TradingCenter } from "@/components/modules/TradingCenter";
 
 const MODULES = [
   { id: "terminal", label: "Canlı Piyasa", hint: "TradingView Terminal", icon: CandlestickChart },
   { id: "radar", label: "Isı Haritası", hint: "AI Fırsat Radarı", icon: LayoutGrid },
   { id: "trade", label: "Alım-Satım", hint: "Çift Kasa Portföyü", icon: Wallet },
+  { id: "trading-center", label: "İşlem Merkezi", hint: "Otomasyon · Acil Durdur · Onaylar", icon: Siren },
   { id: "optimizer", label: "Markowitz", hint: "Akıllı Portföy", icon: PieChart },
   { id: "league", label: "Yatırımcı Ligi", hint: "Portföy Kopyalama", icon: Trophy },
 ] as const;
@@ -135,6 +137,7 @@ function Dashboard() {
           {active === "terminal" && <MarketTerminal onTrade={() => setActive("trade")} />}
           {active === "radar" && <HeatmapRadar onOpen={() => setActive("terminal")} />}
           {active === "trade" && <TradingDesk />}
+          {active === "trading-center" && <TradingCenter />}
           {active === "optimizer" && <Optimizer />}
           {active === "league" && <League />}
         </main>

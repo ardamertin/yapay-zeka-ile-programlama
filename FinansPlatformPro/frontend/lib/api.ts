@@ -318,3 +318,67 @@ export interface MessageResponse {
   message: string;
   balances?: Balances;
 }
+
+// ------------------------------------------------------------------ emir altyapısı (İşlem Merkezi)
+export type AutomationLevel = "oneri" | "onayli" | "otomatik";
+export type OrderSide = "AL" | "SAT" | "TUT";
+export type OrderSource = "kullanici" | "yapay_zeka" | "kopyalama";
+export type OrderStatus = "ONERI" | "ONAY_BEKLIYOR" | "ISLENIYOR" | "REDDEDILDI" | "GERCEKLESTI" | "IPTAL" | "HATA";
+
+export interface RiskLimits {
+  max_order_try: number;
+  max_position_pct: number;
+  max_daily_loss_try: number;
+}
+export interface TradingSettings {
+  trading_mode: string;
+  broker: string;
+  is_live: boolean;
+  automation_level: AutomationLevel;
+  automation_label: string;
+  automation_levels: Record<AutomationLevel, string>;
+  kill_switch: boolean;
+  global_kill_switch: boolean;
+  limits: RiskLimits;
+  daily_realized_pnl_try: number;
+}
+export interface RiskCheck {
+  rule: string;
+  label?: string;
+  passed: boolean;
+  [key: string]: unknown;
+}
+export interface RiskAssessment {
+  approved: boolean;
+  summary: string;
+  reasons: string[];
+  checks: RiskCheck[];
+}
+export interface OrderRecord {
+  id: number;
+  user_id: number;
+  source: OrderSource;
+  automation_level: AutomationLevel | null;
+  broker: string;
+  symbol: string;
+  side: OrderSide;
+  quantity: number | null;
+  amount: number | null;
+  sell_all: boolean;
+  price: number | null;
+  currency: Currency | null;
+  value_try: number | null;
+  reason: string | null;
+  risk_approved: boolean | null;
+  risk_summary: string | null;
+  status: OrderStatus;
+  status_label: string;
+  result_message: string | null;
+  filled_quantity: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+export interface OrdersResponse {
+  count: number;
+  orders: OrderRecord[];
+}
