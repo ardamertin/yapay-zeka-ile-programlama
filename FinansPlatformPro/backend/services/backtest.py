@@ -141,6 +141,10 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
         }
 
     metrics = _compute_metrics(equity_curve, trades, opens, closes, n, days_in_market, params)
+    if open_position is not None and params.initial_capital > 0:
+        # Açık pozisyon piyasa fiyatından işaretlenir (mark-to-market); bu metrik aynı pozisyonun
+        # çıkış komisyonu ve kaymasıyla fiilen kapatılmış olduğu varsayımıyla toplam getiriyi verir.
+        metrics["total_return_after_exit_costs_pct"] = round((exit_cash / params.initial_capital - 1) * 100, 4)
     return {
         "metrics": metrics,
         "trades": [t.as_dict() for t in trades],

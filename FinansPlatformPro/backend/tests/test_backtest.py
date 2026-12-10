@@ -302,6 +302,28 @@ def test_closed_round_trip_series_has_no_open_position():
     result = run_backtest(df, params=ZERO_COST)
     assert result["trades"]
     assert result["open_position"] is None
+    assert "total_return_after_exit_costs_pct" not in result["metrics"]
+
+
+def test_total_return_after_exit_costs_matches_open_position_closed_with_costs():
+    """Seri açık pozisyonla bitince, metrikteki toplam getiri; pozisyonun çıkış komisyonu ve
+    kaymasıyla fiilen kapatılmış olduğu varsayımıyla (son özkaynak üzerinden) hesaplanmalı."""
+    df = rising_series(80)  # sürekli yükseliş: pozisyon açık kalır
+    params = BacktestParams(commission_pct=0.002, slippage_pct=0.001, initial_capital=100_000.0)
+    result = run_backtest(df, params=params)
+
+    op = result["open_position"]
+    assert op is not None
+    entry_idx = df.index.get_loc(pd.Timestamp(op["entry_date"]))
+    entry_fill = float(df["Open"].iloc[entry_idx]) * (1 + params.slippage_pct)
+    exit_fill = float(df["Close"].iloc[-1]) * (1 - params.slippage_pct)
+    shares = params.initial_capital / (entry_fill * (1 + params.commission_pct))
+    exit_cash = shares * exit_fill * (1 - params.commission_pct)
+    expected_pct = (exit_cash / params.initial_capital - 1) * 100
+
+    assert result["metrics"]["total_return_after_exit_costs_pct"] == pytest.approx(expected_pct, abs=5e-5)
+    # Mevcut alanlar değişmemiş olmalı
+    assert result["metrics"]["total_return_pct"] != pytest.approx(result["metrics"]["total_return_after_exit_costs_pct"])
 
 
 # --------------------------------------------------------------------------- al-ve-tut hizalaması
