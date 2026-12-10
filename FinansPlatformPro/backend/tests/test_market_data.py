@@ -1,5 +1,6 @@
 import re
 
+import pandas as pd
 import pytest
 
 from backend.services import market_data
@@ -89,3 +90,88 @@ def test_currency_resolution():
     assert market_data.resolve_currency("^GDAXI") == "EUR"
     assert market_data.resolve_currency("XYZ.IS") == "TRY"
     assert market_data.resolve_currency("BTC-USD") == "USD"
+
+
+# --------------------------------------------------------------------------- sağlayıcı yönlendirmesi
+def test_binance_pairs_route_to_binance_provider():
+    assert isinstance(market_data._select_provider("BTCUSDT"), market_data.BinancePublicProvider)
+    assert isinstance(market_data._select_provider("ETHUSDT"), market_data.BinancePublicProvider)
+    assert isinstance(market_data._select_provider("SOLTRY"), market_data.BinancePublicProvider)
+
+
+def test_catalog_and_other_symbols_stay_on_yahoo():
+    assert isinstance(market_data._select_provider("BTC-USD"), market_data.YahooProvider)
+    assert isinstance(market_data._select_provider("THYAO.IS"), market_data.YahooProvider)
+    assert isinstance(market_data._select_provider("NVDA"), market_data.YahooProvider)
+    assert isinstance(market_data._select_provider(market_data.GRAM_ALTIN), market_data.YahooProvider)
+
+
+# --------------------------------------------------------------------------- BinancePublicProvider
+class _FakeKlinesResponse:
+    def __init__(self, status_code: int, payload):
+        self.status_code = status_code
+        self._payload = payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+def test_binance_provider_parses_klines_into_ohlcv(monkeypatch):
+    rows = [
+        [1700000000000, "100.0", "105.0", "95.0", "102.0", "10.5"],
+        [1700003600000, "102.0", "110.0", "101.0", "108.0", "12.0"],
+    ]
+
+    def fake_get(url, params=None, timeout=None):
+        assert "api.binance.com/api/v3/klines" in url
+        assert params["symbol"] == "BTCUSDT"
+        return _FakeKlinesResponse(200, rows)
+
+    monkeypatch.setattr(market_data.httpx, "get", fake_get)
+    df = market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1h")
+    assert list(df["Close"]) == [102.0, 108.0]
+    assert df.attrs.get("currency") == "USD"
+
+
+def test_binance_provider_raises_on_region_block_451(monkeypatch):
+    monkeypatch.setattr(market_data.httpx, "get", lambda *a, **k: _FakeKlinesResponse(451, []))
+    with pytest.raises(Exception):
+        market_data.BinancePublicProvider().fetch_history("BTCUSDT", "5d", "1d")
+
+
+def _fake_binance_history(self, symbol, period, interval):
+    idx = pd.date_range("2026-01-01", periods=3, freq="D")
+    return pd.DataFrame({"Open": [10, 11, 12], "High": [10, 11, 12], "Low": [10, 11, 12],
+                          "Close": [10, 11, 12], "Volume": [1, 1, 1]}, index=idx)
+
+
+def test_binance_symbol_error_falls_back_to_stale_cache(monkeypatch):
+    """Sağlayıcı hatası (429/zaman aşımı/451) olduğunda mevcut önbellek davranışı korunur."""
+    monkeypatch.setattr(market_data, "_download",
+                         lambda s, p, i: market_data._select_provider(s).fetch_history(s, p, i))
+    monkeypatch.setattr(market_data.BinancePublicProvider, "fetch_history", _fake_binance_history)
+    first = market_data.get_history("ETHUSDT", "1y", "1d")
+    market_data._history_cache.clear()
+
+    def boom(self, symbol, period, interval):
+        raise RuntimeError("429 Too Many Requests")
+
+    monkeypatch.setattr(market_data.BinancePublicProvider, "fetch_history", boom)
+    assert market_data.get_history("ETHUSDT", "1y", "1d") is first
+
+
+def test_binance_symbol_error_without_cache_is_turkish(monkeypatch):
+    monkeypatch.setattr(market_data, "_download",
+                         lambda s, p, i: market_data._select_provider(s).fetch_history(s, p, i))
+
+    def boom(self, symbol, period, interval):
+        raise RuntimeError("HTTP 451 bölge engeli")
+
+    monkeypatch.setattr(market_data.BinancePublicProvider, "fetch_history", boom)
+    with pytest.raises(MarketDataError) as exc:
+        market_data.get_history("SOLUSDT", "1y", "1d")
+    assert exc.value.status_code == 503 and "ulaşılamıyor" in exc.value.message
