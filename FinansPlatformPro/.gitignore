@@ -17,3 +17,6 @@ node_modules/
 *.db-shm
 .env.*
 !.env.example
+
+# Araştırma betiği çıktıları (scripts/toplu_backtest.py)
+reports/
