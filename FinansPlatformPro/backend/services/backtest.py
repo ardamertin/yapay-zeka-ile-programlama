@@ -63,6 +63,8 @@ class BacktestParams:
     initial_capital: float = 100_000.0
     min_lookback: int = MIN_LOOKBACK
     periods_per_year: int = TRADING_DAYS_PER_YEAR  # kripto gibi 7/24 piyasalar için 365 verilebilir
+    # Pozisyon dışındayken nakdin yıllık getirisi (%); her mumda (1 + y)^(1/periods_per_year) ile birikir.
+    cash_yield_annual_pct: float = 0.0
 
 
 @dataclass
@@ -84,14 +86,35 @@ def _fmt_date(ts: pd.Timestamp) -> str:
     return pd.Timestamp(ts).strftime("%Y-%m-%d")
 
 
+def _eval_start_index(index: pd.DatetimeIndex, eval_start: int | str | pd.Timestamp | None) -> int:
+    if eval_start is None:
+        return 0
+    if isinstance(eval_start, (int, np.integer)):
+        pos = int(eval_start)
+    else:
+        pos = int(index.searchsorted(pd.Timestamp(eval_start), side="left"))
+    if not 0 <= pos < len(index):
+        raise ValueError("eval_start veri aralığının içinde olmalıdır.")
+    return pos
+
+
 def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy,
-                  params: BacktestParams | None = None) -> dict:
-    """Stratejiyi `df` üzerinde çalıştırır; metrikler, işlem listesi ve özkaynak eğrisini döner."""
+                  params: BacktestParams | None = None,
+                  eval_start: int | str | pd.Timestamp | None = None) -> dict:
+    """Stratejiyi `df` üzerinde çalıştırır; metrikler, işlem listesi ve özkaynak eğrisini döner.
+
+    `eval_start` (satır numarası ya da tarih) verilirse öncesindeki mumlar yalnızca ısınma verisidir:
+    strateji tüm geçmişi görür ama işlem, özkaynak, metrikler ve hizalı al-tut yalnızca `eval_start`
+    mumundan itibaren sayılır. `eval_start` mumu değerlendirmenin 0. günüdür (o günün kapanış sinyali
+    ertesi açılışta işlenir); böylece verilmediğinde (0) davranış önceki sürümle birebir aynıdır.
+    """
     params = params or BacktestParams()
     df = df.sort_index()
+    start = _eval_start_index(df.index, eval_start)
     opens = df["Open"].astype(float)
     closes = df["Close"].astype(float)
     n = len(df)
+    daily_cash_factor = (1 + params.cash_yield_annual_pct / 100) ** (1 / params.periods_per_year)
 
     cash = params.initial_capital
     shares = 0.0
@@ -104,8 +127,10 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
     equity_curve: list[dict[str, str | float]] = []
     days_in_market = 0
 
-    for i in range(n):
-        if i > 0 and pending_signal != TUT:
+    for i in range(start, n):
+        if i > start and cash > 0.0 and daily_cash_factor != 1.0:
+            cash *= daily_cash_factor  # önceki kapanıştan bu yana nakitte bekleyen tutarın faizi
+        if i > start and pending_signal != TUT:
             price = float(opens.iloc[i])
             if pending_signal == AL and shares == 0.0:
                 fill_price = price * (1 + params.slippage_pct)
@@ -127,6 +152,7 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
         equity = cash + shares * float(closes.iloc[i])
         equity_curve.append({"time": _fmt_date(df.index[i]), "value": round(equity, 2)})
 
+        # Strateji bugüne kadarki tüm veriyi (ısınma dahil) görür; gelecekteki satırlar asla verilmez.
         pending_signal = strategy(df.iloc[: i + 1]) if i >= params.min_lookback - 1 else TUT
 
     open_position = None
@@ -140,7 +166,9 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
             "return_pct": round(open_return_pct, 4),
         }
 
-    metrics = _compute_metrics(equity_curve, trades, opens, closes, n, days_in_market, params)
+    aligned_start = max(params.min_lookback, start + 1) if start > 0 else params.min_lookback
+    metrics = _compute_metrics(equity_curve, trades, opens.iloc[start:], closes.iloc[start:], n - start,
+                               days_in_market, params, aligned_start - start)
     if open_position is not None and params.initial_capital > 0:
         # Açık pozisyon piyasa fiyatından işaretlenir (mark-to-market); bu metrik aynı pozisyonun
         # çıkış komisyonu ve kaymasıyla fiilen kapatılmış olduğu varsayımıyla toplam getiriyi verir.
@@ -153,10 +181,12 @@ def run_backtest(df: pd.DataFrame, strategy: StrategyFn = ema_bollinger_strategy
     }
 
 
-def _aligned_buy_hold_return_pct(opens: pd.Series, closes: pd.Series, n: int, params: BacktestParams) -> float:
+def _aligned_buy_hold_return_pct(opens: pd.Series, closes: pd.Series, n: int, params: BacktestParams,
+                                 start_idx: int | None = None) -> float:
     """Stratejinin ilk işlem yapabildiği günün açılışından başlayan, aynı komisyon/kaymayı
     içeren al-ve-tut getirisi; stratejiyle adil bir karşılaştırma sağlar."""
-    start_idx = params.min_lookback
+    if start_idx is None:
+        start_idx = params.min_lookback
     if n <= start_idx:
         return 0.0
     entry_fill = float(opens.iloc[start_idx]) * (1 + params.slippage_pct)
@@ -169,7 +199,8 @@ def _aligned_buy_hold_return_pct(opens: pd.Series, closes: pd.Series, n: int, pa
 
 
 def _compute_metrics(equity_curve: list[dict], trades: list[Trade], opens: pd.Series, closes: pd.Series, n: int,
-                      days_in_market: int, params: BacktestParams) -> dict[str, float | int]:
+                      days_in_market: int, params: BacktestParams,
+                      aligned_start: int | None = None) -> dict[str, float | int]:
     values = np.array([pt["value"] for pt in equity_curve], dtype=float)
 
     if n == 0 or values[0] <= 0:
@@ -204,7 +235,7 @@ def _compute_metrics(equity_curve: list[dict], trades: list[Trade], opens: pd.Se
     avg_loss_pct = float(np.mean(losses)) if losses else 0.0
     time_in_market_pct = (days_in_market / n * 100) if n else 0.0
     buy_hold_return_pct = (float(closes.iloc[-1] / closes.iloc[0] - 1) * 100) if n > 1 and closes.iloc[0] > 0 else 0.0
-    buy_hold_aligned_return_pct = _aligned_buy_hold_return_pct(opens, closes, n, params)
+    buy_hold_aligned_return_pct = _aligned_buy_hold_return_pct(opens, closes, n, params, aligned_start)
 
     return {
         "total_return_pct": round(total_return_pct, 4),
