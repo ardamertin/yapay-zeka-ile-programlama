@@ -8,11 +8,11 @@
     {
       "name": "forecast",
       "label": "Fiyat yönü modeli (Monte Carlo sürüklenmesi)",
-      "observations": 14839,
+      "observations": 14837,
       "accuracy_pct": 49.94,
       "ci_low": 48.52,
-      "ci_high": 51.38,
-      "naive_accuracy_pct": 50.35,
+      "ci_high": 51.37,
+      "naive_accuracy_pct": 50.36,
       "verdict": "Yazı-turadan (%50) ayırt edilemez; saf tahminden ayırt edilemez"
     },
     {
@@ -52,17 +52,41 @@
       "verdict": "Al-tut'tan ayırt edilemez"
     }
   ],
-  "var_levels": [],
+  "var_levels": [
+    {
+      "confidence_pct": 95,
+      "expected_violation_pct": 5.0,
+      "observed_violation_pct": 10.83,
+      "observations": 480,
+      "kupiec_p": 0.0,
+      "baseline_historical_violation_pct": 8.54,
+      "baseline_ewma_violation_pct": 7.29,
+      "verdict": "Riski olduğundan az gösteriyor"
+    },
+    {
+      "confidence_pct": 99,
+      "expected_violation_pct": 1.0,
+      "observed_violation_pct": 4.38,
+      "observations": 480,
+      "kupiec_p": 0.0,
+      "baseline_historical_violation_pct": 6.04,
+      "baseline_ewma_violation_pct": 4.58,
+      "verdict": "Riski olduğundan az gösteriyor"
+    }
+  ],
   "notes": [
-    "Örneklem küçüktür: 28 varlık ve yaklaşık 2 yıllık tek bir dönem ölçüldü (yön tahmininde 14.839 gözlem). Güven aralıkları bu yüzden geniştir.",
+    "Örneklem küçüktür: 28 varlık ve yaklaşık 2 yıllık tek bir dönem ölçüldü (yön tahmininde 14.837 gözlem). Güven aralıkları bu yüzden geniştir.",
     "Verisi alınamayan varlıklar ölçüme katılmadı: WBA.",
     "Yön tahmini, her gün yalnızca o güne kadarki veriyle (walk-forward) üretilip ertesi günün gerçek yönüyle karşılaştırıldı. Saf tahmin, aynı günlerde 'fiyat hep yükselir' demektir.",
     "Strateji sonuçları, strateji getirisinden aynı dönemdeki al-tut getirisinin çıkarılmasıyla bulunan farkın varlıklar arasındaki medyanıdır (yüzde puan); komisyon ve kayma dahildir, nakit faiz getirisi dahil değildir.",
     "Güven aralıkları varlıklar ve zaman blokları yeniden örneklenerek (bootstrap, %95, sabit tohum) hesaplandı; aralık referansı (%50 ya da 0) içeriyorsa sonuç 'ayırt edilemez' sayıldı.",
-    "Çoklu karşılaştırma: bu karnede 5 ayrı model ve strateji sınandı. Çok sayıda test yapıldığında tek tük 'anlamlı' görünen sonuçlar şansla da çıkabilir; bağımsız bir dönemde doğrulanmadan bulgu sayılmamalıdır.",
+    "Çoklu karşılaştırma: bu karnede 5 ayrı model ve strateji sınandı. Çok sayıda test yapıldığında tek tük 'anlamlı' görünen sonuçlar şansla da çıkabilir; bağımsız bir dönemde doğrulanmadan bulgu sayılmamalıdır. Risk (VaR) ayrıca 2 güven düzeyinde 3 yöntemle (model ve 2 taban) ve 3 grupta karşılaştırıldı.",
     "Fiyatlar temettüye göre düzeltilmemiştir: al-tut getirisi temettüleri içermez. Bu, karşılaştırmayı stratejiler lehine çarpıtabilir.",
     "Haber duygusu etkeni geçmişe dönük ölçülemediği için AL/SAT sinyal modeli haber etkeni olmadan ölçüldü.",
-    "Risk (VaR) doğruluğu henüz ölçülmedi; ayrı bir çalışmada ölçülüp bu karneye eklenecek.",
+    "Risk (VaR): ürünün Monte Carlo modelinin 30 günlük VaR'ı her değerlendirme gününde yalnızca o güne kadarki veriyle hesaplandı; ihlal, gerçekleşen 30 günlük getirinin −VaR'ın altında kalmasıdır. Değerlendirme günleri 30 gün arayla seçildi: pencereler çakışmaz (çakışma ihlalleri yapay olarak kümeler). Bu yüzden gözlem sayısı küçüktür (480 gözlem); ayrıca örnek seyreltmesi yapılmadı.",
+    "%99 VaR ürün ekranında gösterilmez; modelin aynı simülasyon dağılımının %1'lik dilimidir. Tabanlar aynı günlerde hesaplandı: tarihsel simülasyon (son 250 gün) ve RiskMetrics EWMA (λ=0,94, normal dağılım). Karar Kupiec testine göredir: p ≥ 0,05 ise 'Hedefe uygun'.",
+    "VaR testlerinde varlıklar havuzlandı. Ortak piyasa şokları ihlalleri varlıklar arasında ilişkilendirdiğinden p-değerleri olduğundan küçük (sonuç olduğundan kesin) görünebilir.",
+    "%95 VaR'da modelin gruplara göre ihlal oranı (beklenen %5): ABD %9,5 (304 gözlem), BIST %5,0 (80 gözlem), Kripto %19,8 (96 gözlem). Küçük gruplarda gözlem azdır; grup sonuçları tek başına bulgu sayılmamalıdır.",
     "Geçmiş veride ölçülen isabet geleceği garanti etmez. Bu karne yatırım tavsiyesi değildir."
   ]
 }

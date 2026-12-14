@@ -5,7 +5,7 @@ import { BookOpenCheck, ClipboardCheck, Compass, FlaskConical, ShieldQuestionMar
 import { Card, Disclaimer, ErrorNote, Loading } from "../ui";
 import { errorMessage, getModelKarnesi, type ModelScorecard, type ScorecardVarLevel } from "@/lib/api";
 import {
-  axisFor, ciRelation, pctText, pointsText, position, summarizeScorecard, VAR_NOT_MEASURED, type Axis, type CiRelation,
+  axisFor, ciRelation, pctText, pointsText, position, pValueText, summarizeScorecard, VAR_NOT_MEASURED, type Axis, type CiRelation,
 } from "@/lib/modelKarnesi";
 
 const RELATION_BADGE: Record<CiRelation, { text: (ref: string) => string; cls: string }> = {
@@ -143,19 +143,26 @@ function StrategyCard({ card }: { card: ModelScorecard }) {
   );
 }
 
+const VAR_VERDICT_CLS: Record<string, string> = {
+  "Hedefe uygun": "border-emerald/40 bg-emerald/10 text-emerald-400",
+  "Riski olduğundan az gösteriyor": "border-coral/40 bg-coral/10 text-red-400",
+  "Riski olduğundan fazla gösteriyor": "border-amber-400/40 bg-amber-400/10 text-amber-300",
+};
+
 function VarRow({ v }: { v: ScorecardVarLevel }) {
   return (
-    <tr className="border-b border-line/60">
-      <td className="py-2 pr-2 text-white">{v.label ?? v.name ?? (v.confidence_pct != null ? `%${v.confidence_pct} VaR` : "—")}</td>
-      <td className="py-2 pr-2 text-right font-mono">{pctText(v.expected_breach_pct)}</td>
-      <td className="py-2 pr-2 text-right font-mono">{pctText(v.observed_breach_pct)}</td>
-      <td className="py-2 text-xs text-slate-400">
-        {v.verdict ?? "—"}
-        {v.baselines?.map((b) => (
-          <span key={b.label} className="block text-slate-500">
-            {b.label}: {pctText(b.observed_breach_pct)}{b.verdict ? ` · ${b.verdict}` : ""}
-          </span>
-        ))}
+    <tr className="border-b border-line/60 align-top">
+      <td className="py-2 pr-2 font-semibold text-white">%{v.confidence_pct} VaR</td>
+      <td className="py-2 pr-2 text-right font-mono">{pctText(v.expected_violation_pct)}</td>
+      <td className="py-2 pr-2 text-right font-mono font-semibold text-white">{pctText(v.observed_violation_pct)}</td>
+      <td className="py-2 pr-2 text-right font-mono text-slate-400">{pctText(v.baseline_historical_violation_pct)}</td>
+      <td className="py-2 pr-2 text-right font-mono text-slate-400">{pctText(v.baseline_ewma_violation_pct)}</td>
+      <td className="py-2 pr-2 text-right font-mono text-slate-400">{pValueText(v.kupiec_p)}</td>
+      <td className="py-2">
+        <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${VAR_VERDICT_CLS[v.verdict] ?? "border-line bg-white/5 text-slate-400"}`}>
+          {v.verdict}
+        </span>
+        <span className="mt-0.5 block text-[10px] text-slate-500">{v.observations.toLocaleString("tr-TR")} gözlem</span>
       </td>
     </tr>
   );
@@ -172,20 +179,33 @@ function RiskCard({ card }: { card: ModelScorecard }) {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="table-head">
-                <th className="py-2 pr-2">Seviye</th>
-                <th className="py-2 pr-2 text-right">Beklenen ihlal</th>
-                <th className="py-2 pr-2 text-right">Gerçekleşen ihlal</th>
-                <th className="py-2">Hüküm ve tabanlar</th>
-              </tr>
-            </thead>
-            <tbody>
-              {card.var_levels.map((v, i) => <VarRow key={v.name ?? i} v={v} />)}
-            </tbody>
-          </table>
+        <div className="space-y-3">
+          <p className="text-xs leading-relaxed text-slate-400">
+            İhlal: gerçekleşen kaybın modelin VaR sınırını aşması. {"İyi bir %95 VaR'da ihlal oranı yaklaşık %5, %99 VaR'da yaklaşık %1 olmalıdır; "}
+            daha yüksek oran riskin olduğundan az gösterildiği anlamına gelir. Tabanlar aynı günlerde basit yöntemlerle hesaplandı.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="table-head">
+                  <th className="py-2 pr-2">Seviye</th>
+                  <th className="py-2 pr-2 text-right">Beklenen ihlal</th>
+                  <th className="py-2 pr-2 text-right">Model</th>
+                  <th className="py-2 pr-2 text-right">Tarihsel sim.</th>
+                  <th className="py-2 pr-2 text-right">EWMA</th>
+                  <th className="py-2 pr-2 text-right">Kupiec p</th>
+                  <th className="py-2">Karar (model)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {card.var_levels.map((v) => <VarRow key={v.confidence_pct} v={v} />)}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Tarihsel sim. = son 250 günün getirileri; EWMA = RiskMetrics (λ=0,94, normal dağılım). Kupiec p &lt; 0,05 ise ihlal oranı
+            beklenenden anlamlı biçimde farklıdır. Yöntem ve sınırlılıklar aşağıda.
+          </p>
         </div>
       )}
     </Card>

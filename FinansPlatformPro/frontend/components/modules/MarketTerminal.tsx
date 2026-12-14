@@ -8,7 +8,8 @@ import { ModelKarnesiNote } from "../ModelKarnesiNote";
 import { CandleChart, type Overlays } from "../charts/CandleChart";
 import { RiskConeChart } from "../charts/RiskConeChart";
 import { NewsSentimentCard } from "../NewsSentimentCard";
-import { api, type Anomalies, type Catalog, type ChartData, type Explain, type Forecast, type SearchResult } from "@/lib/api";
+import { api, type Anomalies, type Catalog, type ChartData, type Explain, type Forecast, type ModelScorecard, type SearchResult } from "@/lib/api";
+import { varMeasuredNote } from "@/lib/modelKarnesi";
 import { useFetch } from "@/lib/hooks";
 import { money, num, pct, price, trendClass } from "@/lib/format";
 
@@ -331,6 +332,8 @@ function XaiPanel({ symbol }: { symbol: string }) {
 function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null }) {
   const [horizon, setHorizon] = useState(30);
   const { data, error, loading, reload } = useFetch<Forecast>(`/api/v1/ai/forecast/${encodeURIComponent(symbol)}?horizon=${horizon}&investment=10000`);
+  const { data: scorecard } = useFetch<ModelScorecard>("/api/v1/model-karnesi");
+  const varNote = varMeasuredNote(scorecard?.var_levels);
   const history = useMemo(
     () => (chart && chart.symbol === symbol ? chart.candles.slice(-60).map((c) => ({ time: c.time, value: c.close })) : []),
     [chart, symbol],
@@ -381,8 +384,13 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
           </div>
           {data.risk.var_95_amount != null && (
             <p className="mt-2 rounded-lg border border-coral/25 bg-coral/10 px-3 py-2 text-xs text-red-300">
-              {money(data.risk.investment, data.currency)} tutarındaki bir yatırım için modele göre %95 Riske Maruz Değer (VaR; doğruluğu henüz ölçülmedi):{" "}
+              {money(data.risk.investment, data.currency)} tutarındaki bir yatırım için modele göre %95 Riske Maruz Değer (VaR):{" "}
               <b>{money(data.risk.var_95_amount, data.currency)}</b>
+              <span className="mt-1 block text-red-200/80">
+                {varNote
+                  ? `Not: 30 günlük ufukta ${varNote}. Ayrıntı Model Karnesi'nde.`
+                  : "Not: bu VaR tahmininin doğruluğu henüz ölçülmedi."}
+              </span>
             </p>
           )}
           <p className="mt-3 text-xs leading-relaxed text-slate-300">{data.summary}</p>
