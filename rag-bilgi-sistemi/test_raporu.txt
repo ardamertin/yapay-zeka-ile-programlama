@@ -1,0 +1,38 @@
+RAG TEST RAPORU - 2026-12-14 09:02:17
+Model: gemini-3.1-flash-lite
+
+1. SORU : Yarı zamanlı personelin mesai saatleri nedir?
+   KAYNAK: Parça 1 (0.77), Parça 2 (0.54)
+   CEVAP : Yarı zamanlı personelin çalışma saatleri 09:00-13:00 arasındadır.
+
+2. SORU : Yıllık izin talebi ne zaman yapılmalıdır?
+   KAYNAK: Parça 4 (0.81), Parça 5 (0.51)
+   CEVAP : Yıllık izin talepleri en az 5 iş günü önceden bildirilmelidir.
+
+3. SORU : Sağlık raporu kaç gün içinde teslim edilmelidir?
+   KAYNAK: Parça 6 (1.00)
+   CEVAP : Sağlık raporları en geç 3 iş günü içinde İnsan Kaynakları birimine teslim edilmelidir.
+
+4. SORU : Uzaktan çalışma için kimden onay alınmalıdır?
+   KAYNAK: Parça 7 (0.81)
+   CEVAP : Uzaktan çalışma için birim yöneticisinin onayı gereklidir.
+
+5. SORU : Yarı zamanlı personellerin puantaj kayıtları ne zaman sisteme girilmelidir?
+   KAYNAK: Parça 1 (0.44), Parça 3 (0.35)
+   CEVAP : Yarı zamanlı personellerin puantaj kayıtları, her ayın son iş günü mesai bitimine kadar İK portalına yüklenmelidir.
+
+6. SORU : Bilgi güvenliği ihlali olursa kime bildirilmelidir?
+   KAYNAK: Parça 10 (0.86)
+   CEVAP : Bilgi güvenliği ihlalleri Bilgi İşlem birimine bildirilmelidir.
+
+7. SORU : Çalışanlara yemek kartı veriliyor mu?
+   KAYNAK: -
+   CEVAP : Bu bilgi kurum belgesinde bulunmamaktadır.
+
+8. SORU : Şirketin kaç çalışanı vardır?
+   KAYNAK: Parça 9 (0.57), Parça 1 (0.43), Parça 2 (0.43)
+   CEVAP : Bu bilgi kurum belgesinde bulunmamaktadır.
+
+9. SORU : Maaşlar hangi gün ödenmektedir?
+   KAYNAK: Parça 3 (0.33), Parça 4 (0.33), Parça 5 (0.33)
+   CEVAP : Bu bilgi kurum belgesinde bulunmamaktadır.
