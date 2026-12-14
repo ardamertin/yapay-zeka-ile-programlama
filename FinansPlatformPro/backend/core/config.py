@@ -60,6 +60,9 @@ class Settings:
 
     # IP bazlı hız sınırları (istek / dakika)
     rate_limit_enabled: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
+    # İstemci IP'si: X-Forwarded-For sağdan okunur, iç ağ atlamaları atlanır, bu kadar genel IP sayılır.
+    # 1: tek vekil (Render/Railway kenarı). 0: başlık yok sayılır (uygulama doğrudan internete açıksa).
+    trusted_proxy_hops: int = int(os.getenv("TRUSTED_PROXY_HOPS", "1"))
     rate_limit_signup: int = int(os.getenv("RATE_LIMIT_SIGNUP", "3"))
     rate_limit_login: int = int(os.getenv("RATE_LIMIT_LOGIN", "10"))
     rate_limit_trade: int = int(os.getenv("RATE_LIMIT_TRADE", "30"))
