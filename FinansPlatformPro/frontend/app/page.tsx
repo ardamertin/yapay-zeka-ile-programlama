@@ -8,6 +8,8 @@ import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
 import { Sidebar } from "@/components/Sidebar";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import { ProfileMenu } from "@/components/ProfileMenu";
+import { PROTECTED_MEDIA } from "@/components/UserAvatar";
 import { MarketTerminal } from "@/components/modules/MarketTerminal";
 import { HeatmapRadar } from "@/components/modules/HeatmapRadar";
 import { TradingDesk } from "@/components/modules/TradingDesk";
@@ -88,38 +90,42 @@ function Dashboard() {
     <div className="flex min-h-screen flex-col">
       <MarketTicker />
 
-      <header className="border-b border-line bg-night/70 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div className="flex items-center gap-2">
+      {/* Başlık backdrop-blur ile kendi istifleme bağlamını açar; z-50 olmadan sonraki .card'lar açılır panellerin üstüne çizilir. */}
+      <header className="sticky top-0 z-50 border-b border-line bg-night/70 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1680px] items-center justify-between gap-3 px-4 py-3 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <SettingsMenu items={[...MODULES]} active={active} onNavigate={(id) => setActive(id as ModuleId)} />
             <button
               onClick={() => setActive("terminal")}
-              className="flex items-center gap-3 rounded-xl text-left transition hover:opacity-80"
-              title="Ana sayfaya dön"
+              className="no-drag flex min-w-0 items-center gap-3 rounded-xl text-left transition hover:opacity-80"
               aria-label="Ana sayfaya dön"
+              {...PROTECTED_MEDIA}
             >
-              <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_24px_-4px_rgba(240,185,11,0.8)]">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_24px_-4px_rgba(240,185,11,0.8)]">
                 <Activity className="size-5 text-night" />
               </div>
-              <div>
-                <h1 className="text-lg font-bold tracking-tight text-white">{appName}</h1>
-                <p className="text-[11px] text-slate-400">Yapay Zekâ Destekli Finans Terminali</p>
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-bold tracking-tight text-white">{appName}</h1>
+                <p className="hidden truncate text-[11px] text-slate-400 sm:block">Yapay Zekâ Destekli Finans Terminali</p>
               </div>
             </button>
+            <div className="flex shrink-0 items-center gap-3 text-xs sm:ml-2">
+              <span className="no-drag hidden items-center gap-1.5 text-slate-400 lg:flex">
+                <BrainCircuit className="size-3.5 text-electric" /> XAI · Monte Carlo · Isolation Forest
+              </span>
+              <span
+                className={`no-drag flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-medium ${
+                  backendOnline ? "border-emerald/40 text-emerald-400" : "border-coral/40 text-red-400"
+                }`}
+                aria-label={backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}
+              >
+                <span className={`size-1.5 rounded-full ${backendOnline ? "animate-pulse bg-emerald" : "bg-coral"}`} />
+                <span className="lg:hidden" aria-hidden>{backendOnline ? "Canlı" : "Bağlantı yok"}</span>
+                <span className="hidden lg:inline" aria-hidden>{backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}</span>
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="hidden items-center gap-1.5 text-slate-400 sm:flex">
-              <BrainCircuit className="size-3.5 text-electric" /> XAI · Monte Carlo · Isolation Forest
-            </span>
-            <span
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${
-                backendOnline ? "border-emerald/40 text-emerald-400" : "border-coral/40 text-red-400"
-              }`}
-            >
-              <span className={`size-1.5 rounded-full ${backendOnline ? "animate-pulse bg-emerald" : "bg-coral"}`} />
-              {backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}
-            </span>
-          </div>
+          <ProfileMenu />
         </div>
       </header>
 

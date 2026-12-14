@@ -81,3 +81,13 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+
+/* Logo, marka rozeti, avatarlar ve ikonlar seçilmez ve sürüklenmez. */
+.no-drag,
+.no-drag *,
+svg.lucide {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+

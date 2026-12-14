@@ -3,6 +3,7 @@
 import { Activity, BrainCircuit, CandlestickChart, Gauge, Loader2, Lock, Newspaper, ShieldCheck, Trophy } from "lucide-react";
 import { useApp } from "./AppContext";
 import { AuthForm } from "./AccountCard";
+import { PROTECTED_MEDIA } from "./UserAvatar";
 import { money } from "@/lib/format";
 
 const FEATURES = [
@@ -19,7 +20,7 @@ export function AuthSplash() {
   return (
     <div className="grid min-h-screen place-items-center">
       <div className="flex flex-col items-center gap-3 text-sm text-slate-400">
-        <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_32px_-4px_rgba(240,185,11,0.8)]">
+        <div {...PROTECTED_MEDIA} className="no-drag grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_32px_-4px_rgba(240,185,11,0.8)]">
           <Activity className="size-6 text-night" />
         </div>
         <p className="font-semibold text-white">{appName}</p>
@@ -54,7 +55,7 @@ export function AuthGate() {
           }}
         />
         <div className="relative flex items-center gap-3">
-          <div className="grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_28px_-4px_rgba(240,185,11,0.8)]">
+          <div {...PROTECTED_MEDIA} className="no-drag grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_28px_-4px_rgba(240,185,11,0.8)]">
             <Activity className="size-6 text-night" />
           </div>
           <div>
@@ -95,7 +96,7 @@ export function AuthGate() {
       <section className="flex min-h-screen flex-col justify-center px-4 py-10 sm:px-8">
         <div className="mx-auto w-full max-w-[420px]">
           <div className="mb-6 flex items-center gap-3 lg:hidden">
-            <div className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600">
+            <div {...PROTECTED_MEDIA} className="no-drag grid size-10 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600">
               <Activity className="size-5 text-night" />
             </div>
             <div>

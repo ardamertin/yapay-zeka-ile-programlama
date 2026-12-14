@@ -23,7 +23,7 @@ export interface QuickNavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-/** Sol üstteki hamburger menüsü: gizli ayar paneli — görünüm yoğunluğu, para birimi ve hızlı sayfa geçişleri. */
+/** Sol üstteki hamburger menüsü: ayar paneli — görünüm yoğunluğu, para birimi ve hızlı sayfa geçişleri. */
 export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavItem[]; active: string; onNavigate: (id: string) => void }) {
   const { displayCurrency, setDisplayCurrency } = useApp();
   const [open, setOpen] = useState(false);
@@ -77,9 +77,9 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
       </button>
 
       {open && (
-        <div className="absolute left-0 top-[calc(100%+8px)] z-40 w-72 rounded-xl border border-line bg-glass/95 p-3 shadow-[0_20px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+        <div className="absolute left-0 top-[calc(100%+8px)] z-[60] w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-glass/95 p-3 shadow-[0_20px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <Settings className="size-3.5" /> Gizli Ayarlar
+            <Settings className="size-3.5" /> Ayarlar
           </p>
 
           <p className="mb-1.5 text-xs text-slate-400">Görünüm Yoğunluğu</p>

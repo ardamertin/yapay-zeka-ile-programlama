@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowDownUp, Banknote, DollarSign, RefreshCw, Star, Wallet, X } from "lucide-react";
 import { useApp } from "./AppContext";
-import { AccountCard } from "./AccountCard";
+import { PasswordUpgradeCard } from "./AccountCard";
 import { api, errorMessage, type MessageResponse, type Quote } from "@/lib/api";
 import { equityView } from "@/lib/currency";
 import { money, num, parseInput, pct, trendClass } from "@/lib/format";
@@ -11,7 +11,7 @@ import { money, num, parseInput, pct, trendClass } from "@/lib/format";
 export function Sidebar() {
   return (
     <aside className="flex flex-col gap-4">
-      <AccountCard />
+      <PasswordUpgradeCard />
       <WalletCards />
       <WatchlistCard />
       <FxDesk />

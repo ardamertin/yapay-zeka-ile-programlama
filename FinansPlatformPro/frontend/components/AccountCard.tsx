@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Dices, Eye, EyeOff, ImageUp, KeyRound, LogIn, LogOut, Palette, ScrollText, ShieldAlert, ShieldCheck, Trash, UserPlus, X } from "lucide-react";
+import { Check, Dices, Eye, EyeOff, ImageUp, KeyRound, LogIn, Palette, ScrollText, ShieldAlert, ShieldCheck, Trash, UserPlus, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Recaptcha, RECAPTCHA_SITE_KEY } from "./Recaptcha";
 import { api, errorMessage, type AuthResponse } from "@/lib/api";
@@ -12,7 +12,7 @@ import {
 } from "@/lib/avatars";
 import { ACCEPTED_IMAGE_TYPES, encodeAvatarFile, fileProblem, UPLOAD_NOTE } from "@/lib/avatarImage";
 import { primeMemberAvatar, useMemberAvatarImage } from "@/lib/memberAvatars";
-import { GeneratedAvatarImg, UserAvatar } from "./UserAvatar";
+import { GeneratedAvatarImg, PROTECTED_MEDIA } from "./UserAvatar";
 
 // ------------------------------------------------------------------ şifre politikası (sunucudaki kuralların aynası)
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -265,35 +265,34 @@ export function AuthForm() {
   );
 }
 
-// ------------------------------------------------------------------ giriş yapılmış hesap kartı (sol panel)
-export function AccountCard() {
-  const { user, logout, avatarId } = useApp();
-  if (!user) return null;
+// ------------------------------------------------------------------ profil düzenleme (üst çubuktaki profil menüsünden açılır)
+/** Avatar seçimi ve şifre değiştirme; "Profili düzenle" penceresinin içeriği. */
+export function ProfileEditor() {
+  return (
+    <div>
+      <AvatarSettings defaultOpen />
+      <PasswordSettings />
+    </div>
+  );
+}
+
+/** Eski PIN'li hesaplarda şifre belirlemek zorunludur: bu kart yalnızca o durumda kenar çubuğunda görünür. */
+export function PasswordUpgradeCard() {
+  const { user } = useApp();
+  if (!user?.password_upgrade_required) return null;
   return (
     <section className="card p-4">
-      <div className="flex items-center gap-3">
-        <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} avatarId={avatarId}
-          className="size-10 rounded-xl" />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 truncate font-semibold text-white">
-            {user.display_name}
-            {user.has_password && <ShieldCheck className="size-3.5 shrink-0 text-emerald" aria-label="Güçlü şifreyle korunan hesap" />}
-          </p>
-          <p className="truncate text-xs text-slate-400">@{user.username} · Yatırımcı No. {user.id}</p>
-        </div>
-        <button className="btn-ghost px-2.5" onClick={logout} title="Oturumu kapat" aria-label="Oturumu kapat">
-          <LogOut className="size-4" />
-        </button>
-      </div>
-      <AvatarSettings />
+      <h2 className="card-title">
+        <ShieldAlert className="size-4 text-amber-300" /> Şifre belirle
+      </h2>
       <PasswordSettings />
     </section>
   );
 }
 
-function AvatarSettings() {
+function AvatarSettings({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { avatarId, setAvatar } = useApp();
-  const [opened, setOpen] = useState(false);
+  const [opened, setOpen] = useState(defaultOpen);
   const { user } = useApp();
   const [tab, setTab] = useState<AvatarCategory | "cizim" | "fotograf">(
     user?.has_avatar_image ? "fotograf" : parseGeneratedAvatar(avatarId) ? "cizim" : "marvel",
@@ -334,13 +333,15 @@ function AvatarSettings() {
         {AVATARS.filter((a) => a.category === tab).map((a) => (
           <button
             key={a.id}
-            title={a.label}
+            aria-label={a.label}
+            aria-pressed={avatarId === a.id}
             onClick={() => setAvatar(avatarId === a.id ? null : a.id)}
+            onContextMenu={(e) => e.preventDefault()}
             className={`grid aspect-square place-items-center rounded-lg bg-gradient-to-br text-lg transition ${a.gradient} ${
               avatarId === a.id ? "ring-2 ring-electric ring-offset-2 ring-offset-night" : "opacity-80 hover:opacity-100"
             }`}
           >
-            {a.emoji}
+            <span className="pointer-events-none select-none" aria-hidden>{a.emoji}</span>
           </button>
         ))}
       </div>
@@ -423,7 +424,7 @@ function PhotoUploadEditor() {
       <div className="flex items-center gap-3 rounded-lg border border-line bg-night/60 p-2">
         {preview ? (
           // eslint-disable-next-line @next/next/no-img-element -- tarayıcıda kodlanmış küçük görsel (data URI)
-          <img src={preview} alt="Profil fotoğrafı önizlemesi" className="size-16 shrink-0 rounded-xl bg-night object-cover" />
+          <img src={preview} alt="Profil fotoğrafı önizlemesi" className="no-drag size-16 shrink-0 rounded-xl bg-night object-cover" {...PROTECTED_MEDIA} />
         ) : (
           <div className="grid size-16 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-slate-500">
             Fotoğraf yok
@@ -489,7 +490,6 @@ function GeneratedAvatarEditor() {
             role="radio"
             aria-checked={style === s.key}
             onClick={() => setStyle(s.key)}
-            title={s.label}
             className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[10px] transition ${
               style === s.key ? "border-electric bg-electric/10 text-white" : "border-line text-slate-400 hover:text-white"
             }`}
