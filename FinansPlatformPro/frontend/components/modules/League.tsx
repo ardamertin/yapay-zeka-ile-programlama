@@ -4,12 +4,13 @@ import { Fragment, useState } from "react";
 import { ChevronDown, Copy, Crown, Medal, RefreshCw, Trophy, Users } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading } from "../ui";
+import { UserAvatar } from "../UserAvatar";
 import { api, errorMessage, type Portfolio, type Ranking } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
 
 export function League() {
-  const { user, notify, refreshPortfolio, portfolioVersion } = useApp();
+  const { user, notify, refreshPortfolio, portfolioVersion, avatarId } = useApp();
   const board = useFetch<{ title: string; count: number; rankings: Ranking[] }>(`/api/v1/leaderboard?limit=50&v=${portfolioVersion}`, 60_000);
   const [open, setOpen] = useState<number | null>(null);
   const [copying, setCopying] = useState<number | null>(null);
@@ -42,7 +43,9 @@ export function League() {
               className={`card relative overflow-hidden p-4 ${r.rank === 1 ? "border-amber-400/50" : r.rank === 2 ? "border-slate-400/40" : "border-orange-700/50"}`}
             >
               <div className="flex items-center gap-3">
-                {r.rank === 1 ? <Crown className="size-7 text-amber-400" /> : <Medal className={`size-7 ${r.rank === 2 ? "text-slate-300" : "text-orange-500"}`} />}
+                {r.rank === 1 ? <Crown className="size-7 shrink-0 text-amber-400" /> : <Medal className={`size-7 shrink-0 ${r.rank === 2 ? "text-slate-300" : "text-orange-500"}`} />}
+                <UserAvatar userId={r.user_id} hasImage={r.has_avatar_image} displayName={r.display_name}
+                  avatarId={user?.id === r.user_id ? avatarId : null} className="size-10 rounded-xl" />
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{r.title}</p>
                   <p className="truncate font-semibold text-white">{r.display_name}</p>
@@ -93,6 +96,8 @@ export function League() {
                         <td className="py-2.5 pr-2">
                           <button className="flex items-center gap-1.5 text-left" onClick={() => setOpen(open === r.user_id ? null : r.user_id)}>
                             <ChevronDown className={`size-3.5 text-slate-500 transition ${open === r.user_id ? "rotate-180" : ""}`} />
+                            <UserAvatar userId={r.user_id} hasImage={r.has_avatar_image} displayName={r.display_name}
+                              avatarId={self ? avatarId : null} className="size-8 rounded-lg" textClass="text-[11px]" />
                             <span>
                               <span className="font-semibold text-white">{r.display_name}</span>
                               {self && <span className="ml-1.5 rounded bg-electric/20 px-1 text-[10px] text-amber-300">Siz</span>}

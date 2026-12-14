@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Dices, Eye, EyeOff, KeyRound, LogIn, LogOut, Palette, ScrollText, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
+import { Check, Dices, Eye, EyeOff, ImageUp, KeyRound, LogIn, LogOut, Palette, ScrollText, ShieldAlert, ShieldCheck, Trash, UserPlus, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Recaptcha, RECAPTCHA_SITE_KEY } from "./Recaptcha";
 import { api, errorMessage, type AuthResponse } from "@/lib/api";
 import { money } from "@/lib/format";
 import {
-  AVATAR_CATEGORIES, AVATARS, encodeGeneratedAvatar, findAvatar, GENERATED_STYLES, generatedStyleInfo, MAX_SEED_LENGTH,
+  AVATAR_CATEGORIES, AVATARS, encodeGeneratedAvatar, GENERATED_STYLES, generatedStyleInfo, MAX_SEED_LENGTH,
   normalizeSeed, parseGeneratedAvatar, randomSeed, type AvatarCategory, type GeneratedStyle,
 } from "@/lib/avatars";
-import { useGeneratedAvatar } from "@/lib/dicebear";
+import { ACCEPTED_IMAGE_TYPES, encodeAvatarFile, fileProblem, UPLOAD_NOTE } from "@/lib/avatarImage";
+import { primeMemberAvatar, useMemberAvatarImage } from "@/lib/memberAvatars";
+import { GeneratedAvatarImg, UserAvatar } from "./UserAvatar";
 
 // ------------------------------------------------------------------ şifre politikası (sunucudaki kuralların aynası)
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -267,27 +269,11 @@ export function AuthForm() {
 export function AccountCard() {
   const { user, logout, avatarId } = useApp();
   if (!user) return null;
-  const avatar = findAvatar(avatarId);
-  const generated = parseGeneratedAvatar(avatarId);
   return (
     <section className="card p-4">
       <div className="flex items-center gap-3">
-        {generated ? (
-          <GeneratedAvatarImg
-            style={generated.style}
-            seed={generated.seed}
-            alt={`${generatedStyleInfo(generated.style).label} avatar`}
-            title={`${generatedStyleInfo(generated.style).label} · ${generated.seed}`}
-            className="size-10 shrink-0 rounded-xl"
-          />
-        ) : (
-          <div
-            className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-bold text-night ${avatar ? avatar.gradient : "from-electric to-amber-600"}`}
-            title={avatar?.label}
-          >
-            {avatar ? <span className="text-lg">{avatar.emoji}</span> : user.display_name.slice(0, 2).toLocaleUpperCase("tr-TR")}
-          </div>
-        )}
+        <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} avatarId={avatarId}
+          className="size-10 rounded-xl" />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate font-semibold text-white">
             {user.display_name}
@@ -308,7 +294,10 @@ export function AccountCard() {
 function AvatarSettings() {
   const { avatarId, setAvatar } = useApp();
   const [opened, setOpen] = useState(false);
-  const [tab, setTab] = useState<AvatarCategory | "cizim">(parseGeneratedAvatar(avatarId) ? "cizim" : "marvel");
+  const { user } = useApp();
+  const [tab, setTab] = useState<AvatarCategory | "cizim" | "fotograf">(
+    user?.has_avatar_image ? "fotograf" : parseGeneratedAvatar(avatarId) ? "cizim" : "marvel",
+  );
 
   if (!opened) {
     return (
@@ -324,7 +313,7 @@ function AvatarSettings() {
   return (
     <div className="mt-3 space-y-2 rounded-lg border border-line bg-night/50 p-3">
       <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-night/60 p-1 text-xs font-semibold" role="tablist">
-        {[...AVATAR_CATEGORIES, { key: "cizim" as const, label: "Çizim" }].map((c) => (
+        {[...AVATAR_CATEGORIES, { key: "cizim" as const, label: "Çizim" }, { key: "fotograf" as const, label: "Fotoğraf" }].map((c) => (
           <button
             key={c.key}
             role="tab"
@@ -336,7 +325,9 @@ function AvatarSettings() {
           </button>
         ))}
       </div>
-      {tab === "cizim" ? (
+      {tab === "fotograf" ? (
+        <PhotoUploadEditor />
+      ) : tab === "cizim" ? (
         <GeneratedAvatarEditor />
       ) : (
       <div className="grid grid-cols-6 gap-1.5">
@@ -364,14 +355,118 @@ function AvatarSettings() {
   );
 }
 
-/** Tarayıcıda üretilen SVG avatar; stil parçası yüklenene dek aynı boyutta yer tutucu gösterilir. */
-function GeneratedAvatarImg({ style, seed, alt, title, className }: {
-  style: GeneratedStyle; seed: string; alt: string; title?: string; className: string;
-}) {
-  const uri = useGeneratedAvatar(style, seed);
-  if (!uri) return <div className={`${className} animate-pulse bg-night/60`} title={title} aria-label={alt || undefined} />;
-  // eslint-disable-next-line @next/next/no-img-element -- tarayıcıda üretilen SVG (data URI); optimizasyon gerekmez
-  return <img src={uri} alt={alt} title={title} className={`${className} bg-night/60`} />;
+/** Profil fotoğrafı: dosya tarayıcıda 256x256'ya kırpılıp yeniden kodlanır, önizlenir; sunucu ayrıca doğrular. */
+function PhotoUploadEditor() {
+  const { user, notify, refreshPortfolio } = useApp();
+  const current = useMemberAvatarImage(user?.id, user?.has_avatar_image);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"isleniyor" | "kaydediliyor" | "kaldiriliyor" | null>(null);
+  if (!user) return null;
+  const preview = draft ?? current;
+
+  const pick = async (file: File | undefined) => {
+    setError(null);
+    if (!file) return;
+    const problem = fileProblem(file);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy("isleniyor");
+    try {
+      setDraft(await encodeAvatarFile(file));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    setBusy("kaydediliyor");
+    setError(null);
+    try {
+      const r = await api<{ message: string; user: { avatar_image: string | null } }>(
+        `/api/v1/users/${user.id}/avatar-image`, { method: "PUT", body: { image: draft } },
+      );
+      primeMemberAvatar(user.id, r.user.avatar_image);
+      setDraft(null);
+      notify(r.message, "success");
+      void refreshPortfolio();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    setBusy("kaldiriliyor");
+    setError(null);
+    try {
+      const r = await api<{ message: string }>(`/api/v1/users/${user.id}/avatar-image`, { method: "DELETE" });
+      primeMemberAvatar(user.id, null);
+      setDraft(null);
+      notify(r.message, "success");
+      void refreshPortfolio();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-3 rounded-lg border border-line bg-night/60 p-2">
+        {preview ? (
+          // eslint-disable-next-line @next/next/no-img-element -- tarayıcıda kodlanmış küçük görsel (data URI)
+          <img src={preview} alt="Profil fotoğrafı önizlemesi" className="size-16 shrink-0 rounded-xl bg-night object-cover" />
+        ) : (
+          <div className="grid size-16 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-slate-500">
+            Fotoğraf yok
+          </div>
+        )}
+        <div className="min-w-0 flex-1 space-y-1.5 text-[11px] text-slate-400">
+          <p className="font-semibold text-white">{draft ? "Önizleme (henüz kaydedilmedi)" : current ? "Kayıtlı fotoğrafın" : "Kendi fotoğrafını yükle"}</p>
+          <label className={`btn-ghost inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs ${busy ? "pointer-events-none opacity-60" : ""}`}>
+            <ImageUp className="size-3.5" /> {busy === "isleniyor" ? "Hazırlanıyor…" : "Fotoğraf yükle"}
+            <input
+              type="file"
+              accept={ACCEPTED_IMAGE_TYPES.join(",")}
+              className="sr-only"
+              disabled={busy !== null}
+              onChange={(e) => {
+                void pick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <p>JPEG, PNG veya WebP; 256x256 kare olarak kırpılır.</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap justify-end gap-1.5">
+        {draft && (
+          <button type="button" className="btn-ghost px-2.5 py-1 text-xs" disabled={busy !== null} onClick={() => setDraft(null)}>
+            Vazgeç
+          </button>
+        )}
+        {current && !draft && (
+          <button type="button" className="btn-ghost flex items-center gap-1.5 px-2.5 py-1 text-xs text-rose-300" disabled={busy !== null} onClick={remove}>
+            <Trash className="size-3.5" /> {busy === "kaldiriliyor" ? "Kaldırılıyor…" : "Kaldır"}
+          </button>
+        )}
+        <button type="button" className="btn-primary flex items-center gap-1.5 px-3 py-1 text-xs disabled:opacity-60"
+          disabled={!draft || busy !== null} onClick={save}>
+          <Check className="size-3.5" /> {busy === "kaydediliyor" ? "Kaydediliyor…" : "Kaydet"}
+        </button>
+      </div>
+      {error && <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[11px] text-rose-200" role="alert">{error}</p>}
+      <p className="text-[11px] leading-relaxed text-amber-200/80">{UPLOAD_NOTE}</p>
+    </div>
+  );
 }
 
 /** Tarayıcıda üretilen çizim avatar: stil + tohum seçilir, önizlenir ve yalnızca "db:<stil>:<tohum>" metni kaydedilir. */

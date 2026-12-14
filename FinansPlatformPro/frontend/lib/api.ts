@@ -213,6 +213,10 @@ export interface User {
   has_password: boolean;
   password_upgrade_required: boolean;
   created_at: string | null;
+  /** Profil fotoğrafı var mı (liste yanıtları yalnızca bu bayrağı taşır). */
+  has_avatar_image?: boolean;
+  /** Yalnızca hesap sahibinin kendi profil yanıtlarında: sunucuda yeniden kodlanmış WebP data URI'si. */
+  avatar_image?: string | null;
 }
 export interface AuthResponse {
   message: string;
@@ -289,6 +293,7 @@ export interface Ranking {
   equity_try: number;
   return_pct: number;
   holding_count: number;
+  has_avatar_image?: boolean;
 }
 export interface Optimization {
   risk_profile: RiskProfile;

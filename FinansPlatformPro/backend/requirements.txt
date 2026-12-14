@@ -9,5 +9,6 @@ scikit-learn==1.9.1
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 cachetools==8.0.3
+pillow==13.0.0
 httpx==0.29.0
 pytest==9.2.0

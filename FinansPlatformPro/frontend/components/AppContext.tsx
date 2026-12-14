@@ -6,6 +6,7 @@ import {
   api, ApiError, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
 } from "@/lib/api";
 import { clearCache, readCache, writeCache } from "@/lib/cache";
+import { primeMemberAvatar } from "@/lib/memberAvatars";
 import type { DisplayCurrency } from "@/lib/currency";
 
 type ToastKind = "success" | "error" | "info";
@@ -195,6 +196,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const login = useCallback((u: User, token?: string | null) => {
+    if (u.avatar_image !== undefined) primeMemberAvatar(u.id, u.avatar_image); // kendi profil yanıtı görseli taşır
     setUser(u);
     userRef.current = u;
     if (token !== undefined) setAuthToken(token);
