@@ -92,7 +92,7 @@ export function ProfileMenu() {
         }`}
         {...PROTECTED_MEDIA}
       >
-        <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} avatarId={avatarId}
+        <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} username={user.username} avatarId={avatarId}
           className="size-10 rounded-full" />
       </button>
 
@@ -105,7 +105,7 @@ export function ProfileMenu() {
           className="absolute right-0 top-[calc(100%+10px)] z-[60] w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-glass/95 shadow-pop backdrop-blur-xl"
         >
           <div className="flex items-center gap-3 border-b border-line bg-night/40 p-4" role="none">
-            <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} avatarId={avatarId}
+            <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} username={user.username} avatarId={avatarId}
               className="size-12 rounded-full" />
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 truncate font-semibold text-white">

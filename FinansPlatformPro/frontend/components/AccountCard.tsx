@@ -1,18 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Dices, Eye, EyeOff, ImageUp, KeyRound, LogIn, Palette, ScrollText, ShieldAlert, ShieldCheck, Trash, UserPlus, X } from "lucide-react";
+import { Check, Eye, EyeOff, ImagePlus, KeyRound, LogIn, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Recaptcha, RECAPTCHA_SITE_KEY } from "./Recaptcha";
 import { api, errorMessage, type AuthResponse } from "@/lib/api";
 import { money } from "@/lib/format";
-import {
-  AVATAR_CATEGORIES, AVATARS, encodeGeneratedAvatar, GENERATED_STYLES, generatedStyleInfo, MAX_SEED_LENGTH,
-  normalizeSeed, parseGeneratedAvatar, randomSeed, type AvatarCategory, type GeneratedStyle,
-} from "@/lib/avatars";
-import { ACCEPTED_IMAGE_TYPES, encodeAvatarFile, fileProblem, UPLOAD_NOTE } from "@/lib/avatarImage";
-import { primeMemberAvatar, useMemberAvatarImage } from "@/lib/memberAvatars";
-import { GeneratedAvatarImg, PROTECTED_MEDIA } from "./UserAvatar";
+import { AvatarPickerDialog } from "./AvatarPicker";
+import { UserAvatar } from "./UserAvatar";
 
 // ------------------------------------------------------------------ şifre politikası (sunucudaki kuralların aynası)
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -270,7 +265,7 @@ export function AuthForm() {
 export function ProfileEditor() {
   return (
     <div>
-      <AvatarSettings defaultOpen />
+      <AvatarSettings />
       <PasswordSettings />
     </div>
   );
@@ -290,283 +285,24 @@ export function PasswordUpgradeCard() {
   );
 }
 
-function AvatarSettings({ defaultOpen = false }: { defaultOpen?: boolean }) {
-  const { avatarId, setAvatar } = useApp();
-  const [opened, setOpen] = useState(defaultOpen);
-  const { user } = useApp();
-  const [tab, setTab] = useState<AvatarCategory | "cizim" | "fotograf">(
-    user?.has_avatar_image ? "fotograf" : parseGeneratedAvatar(avatarId) ? "cizim" : "marvel",
-  );
-
-  if (!opened) {
-    return (
-      <button
-        className="mt-3 flex w-full items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-xs text-slate-400 transition hover:text-white"
-        onClick={() => setOpen(true)}
-      >
-        <Palette className="size-3.5" /> Avatarını seç
-      </button>
-    );
-  }
-
-  return (
-    <div className="mt-3 space-y-2 rounded-lg border border-line bg-night/50 p-3">
-      <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-night/60 p-1 text-xs font-semibold" role="tablist">
-        {[...AVATAR_CATEGORIES, { key: "cizim" as const, label: "Çizim" }, { key: "fotograf" as const, label: "Fotoğraf" }].map((c) => (
-          <button
-            key={c.key}
-            role="tab"
-            aria-selected={tab === c.key}
-            onClick={() => setTab(c.key)}
-            className={`flex-1 whitespace-nowrap rounded-md px-2 py-1.5 transition ${tab === c.key ? "bg-electric text-on-accent" : "text-slate-400 hover:text-white"}`}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-      {tab === "fotograf" ? (
-        <PhotoUploadEditor />
-      ) : tab === "cizim" ? (
-        <GeneratedAvatarEditor />
-      ) : (
-      <div className="grid grid-cols-6 gap-1.5">
-        {AVATARS.filter((a) => a.category === tab).map((a) => (
-          <button
-            key={a.id}
-            aria-label={a.label}
-            aria-pressed={avatarId === a.id}
-            onClick={() => setAvatar(avatarId === a.id ? null : a.id)}
-            onContextMenu={(e) => e.preventDefault()}
-            className={`grid aspect-square place-items-center rounded-lg bg-gradient-to-br text-lg transition ${a.gradient} ${
-              avatarId === a.id ? "ring-2 ring-electric ring-offset-2 ring-offset-night" : "opacity-80 hover:opacity-100"
-            }`}
-          >
-            <span className="pointer-events-none select-none" aria-hidden>{a.emoji}</span>
-          </button>
-        ))}
-      </div>
-      )}
-      <AvatarLicenses />
-      <div className="flex justify-end">
-        <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setOpen(false)}>
-          Kapat
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Profil fotoğrafı: dosya tarayıcıda 256x256'ya kırpılıp yeniden kodlanır, önizlenir; sunucu ayrıca doğrular. */
-function PhotoUploadEditor() {
-  const { user, notify, refreshPortfolio } = useApp();
-  const current = useMemberAvatarImage(user?.id, user?.has_avatar_image);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"isleniyor" | "kaydediliyor" | "kaldiriliyor" | null>(null);
+/** Geçerli avatar ve "Profil resmi seç" penceresini açan düğme. */
+function AvatarSettings() {
+  const { user, avatarId } = useApp();
+  const [open, setOpen] = useState(false);
   if (!user) return null;
-  const preview = draft ?? current;
-
-  const pick = async (file: File | undefined) => {
-    setError(null);
-    if (!file) return;
-    const problem = fileProblem(file);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setBusy("isleniyor");
-    try {
-      setDraft(await encodeAvatarFile(file));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const save = async () => {
-    if (!draft) return;
-    setBusy("kaydediliyor");
-    setError(null);
-    try {
-      const r = await api<{ message: string; user: { avatar_image: string | null } }>(
-        `/api/v1/users/${user.id}/avatar-image`, { method: "PUT", body: { image: draft } },
-      );
-      primeMemberAvatar(user.id, r.user.avatar_image);
-      setDraft(null);
-      notify(r.message, "success");
-      void refreshPortfolio();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async () => {
-    setBusy("kaldiriliyor");
-    setError(null);
-    try {
-      const r = await api<{ message: string }>(`/api/v1/users/${user.id}/avatar-image`, { method: "DELETE" });
-      primeMemberAvatar(user.id, null);
-      setDraft(null);
-      notify(r.message, "success");
-      void refreshPortfolio();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center gap-3 rounded-lg border border-line bg-night/60 p-2">
-        {preview ? (
-          // eslint-disable-next-line @next/next/no-img-element -- tarayıcıda kodlanmış küçük görsel (data URI)
-          <img src={preview} alt="Profil fotoğrafı önizlemesi" className="no-drag size-16 shrink-0 rounded-xl bg-night object-cover" {...PROTECTED_MEDIA} />
-        ) : (
-          <div className="grid size-16 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-slate-500">
-            Fotoğraf yok
-          </div>
-        )}
-        <div className="min-w-0 flex-1 space-y-1.5 text-[11px] text-slate-400">
-          <p className="font-semibold text-white">{draft ? "Önizleme (henüz kaydedilmedi)" : current ? "Kayıtlı fotoğrafın" : "Kendi fotoğrafını yükle"}</p>
-          <label className={`btn-ghost inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs ${busy ? "pointer-events-none opacity-60" : ""}`}>
-            <ImageUp className="size-3.5" /> {busy === "isleniyor" ? "Hazırlanıyor…" : "Fotoğraf yükle"}
-            <input
-              type="file"
-              accept={ACCEPTED_IMAGE_TYPES.join(",")}
-              className="sr-only"
-              disabled={busy !== null}
-              onChange={(e) => {
-                void pick(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <p>JPEG, PNG veya WebP; 256x256 kare olarak kırpılır.</p>
-        </div>
+    <div className="mt-3 flex items-center gap-3 rounded-lg border border-line bg-night/50 p-3">
+      <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} username={user.username}
+        avatarId={avatarId} className="size-14 rounded-full" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-white">Profil resmi</p>
+        <p className="text-[11px] text-slate-400">Galeri, çizim ya da kendi fotoğrafın.</p>
       </div>
-      <div className="flex flex-wrap justify-end gap-1.5">
-        {draft && (
-          <button type="button" className="btn-ghost px-2.5 py-1 text-xs" disabled={busy !== null} onClick={() => setDraft(null)}>
-            Vazgeç
-          </button>
-        )}
-        {current && !draft && (
-          <button type="button" className="btn-ghost flex items-center gap-1.5 px-2.5 py-1 text-xs text-rose-300" disabled={busy !== null} onClick={remove}>
-            <Trash className="size-3.5" /> {busy === "kaldiriliyor" ? "Kaldırılıyor…" : "Kaldır"}
-          </button>
-        )}
-        <button type="button" className="btn-primary flex items-center gap-1.5 px-3 py-1 text-xs disabled:opacity-60"
-          disabled={!draft || busy !== null} onClick={save}>
-          <Check className="size-3.5" /> {busy === "kaydediliyor" ? "Kaydediliyor…" : "Kaydet"}
-        </button>
-      </div>
-      {error && <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[11px] text-rose-200" role="alert">{error}</p>}
-      <p className="text-[11px] leading-relaxed text-amber-200/80">{UPLOAD_NOTE}</p>
+      <button type="button" className="btn-primary flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs" onClick={() => setOpen(true)}>
+        <ImagePlus className="size-3.5" /> Profil resmi seç
+      </button>
+      {open && <AvatarPickerDialog onClose={() => setOpen(false)} />}
     </div>
-  );
-}
-
-/** Tarayıcıda üretilen çizim avatar: stil + tohum seçilir, önizlenir ve yalnızca "db:<stil>:<tohum>" metni kaydedilir. */
-function GeneratedAvatarEditor() {
-  const { avatarId, setAvatar } = useApp();
-  const saved = parseGeneratedAvatar(avatarId);
-  const [style, setStyle] = useState<GeneratedStyle>(saved?.style ?? "lorelei");
-  const [seed, setSeed] = useState(() => saved?.seed ?? randomSeed());
-  const clean = normalizeSeed(seed);
-  const encoded = encodeGeneratedAvatar(style, seed);
-  const isSaved = encoded !== null && encoded === avatarId;
-  const info = generatedStyleInfo(style);
-
-  return (
-    <div className="space-y-2.5">
-      <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Avatar stili">
-        {GENERATED_STYLES.map((s) => (
-          <button
-            key={s.key}
-            role="radio"
-            aria-checked={style === s.key}
-            onClick={() => setStyle(s.key)}
-            className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[10px] transition ${
-              style === s.key ? "border-electric bg-electric/10 text-white" : "border-line text-slate-400 hover:text-white"
-            }`}
-          >
-            <GeneratedAvatarImg style={s.key} seed={clean || "?"} alt="" className="size-10 rounded-lg" />
-            <span className="w-full truncate text-center">{s.label}</span>
-          </button>
-        ))}
-      </div>
-      <label className="block text-[11px] font-medium text-slate-400">
-        Tohum (bir kelime ya da isim yazın; aynı tohum hep aynı avatarı üretir)
-        <div className="mt-1 flex gap-1.5">
-          <input
-            className="input min-w-0 flex-1 py-1.5 text-xs"
-            value={seed}
-            maxLength={MAX_SEED_LENGTH}
-            onChange={(e) => setSeed(e.target.value)}
-            placeholder="ör. Cesur Kartal"
-          />
-          <button type="button" className="btn-ghost shrink-0 px-2 py-1.5" onClick={() => setSeed(randomSeed())}
-            title="Rastgele tohum" aria-label="Rastgele tohum">
-            <Dices className="size-4" />
-          </button>
-        </div>
-      </label>
-      <div className="flex items-center gap-3 rounded-lg border border-line bg-night/60 p-2">
-        {clean ? (
-          <GeneratedAvatarImg style={style} seed={clean} alt="Avatar önizlemesi" className="size-16 shrink-0 rounded-xl" />
-        ) : (
-          <div className="grid size-16 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-slate-500">
-            Tohum yok
-          </div>
-        )}
-        <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-400">
-          <p className="truncate font-semibold text-white">{info.label}</p>
-          <p className="truncate">Tasarım: {info.designer} · {info.license}</p>
-          <button
-            type="button"
-            className="btn-primary mt-1.5 flex items-center gap-1.5 px-3 py-1 text-xs disabled:opacity-60"
-            disabled={!encoded || isSaved}
-            onClick={() => encoded && setAvatar(encoded)}
-          >
-            <Check className="size-3.5" /> {isSaved ? "Kaydedildi" : "Kaydet"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Çizim avatar stillerinin lisansları ve CC BY 4.0 için zorunlu atıflar. */
-function AvatarLicenses() {
-  return (
-    <details className="rounded-lg border border-line bg-night/40 px-2.5 py-1.5 text-[11px] text-slate-400">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-slate-300">
-        <ScrollText className="size-3.5" /> Lisanslar ve atıflar
-      </summary>
-      <ul className="mt-2 space-y-1.5 leading-relaxed">
-        {GENERATED_STYLES.map((s) => (
-          <li key={s.key}>
-            <span className="text-slate-200">{s.label}</span>: &ldquo;
-            <a className="underline hover:text-white" href={s.sourceUrl} target="_blank" rel="noopener noreferrer">{s.source}</a>
-            &rdquo;, tasarım {s.designer},{" "}
-            <a className="underline hover:text-white" href={s.licenseUrl} target="_blank" rel="noopener noreferrer">{s.license}</a>
-            {s.attributionRequired
-              ? ". Atıf zorunludur; avatarlar bu tasarımdan DiceBear ile değiştirilerek (renk ve parça varyasyonları) üretilir."
-              : " (kamu malı; atıf zorunlu değildir, teşekkür amacıyla anılmıştır)."}
-          </li>
-        ))}
-        <li>
-          Avatar üretim kütüphanesi:{" "}
-          <a className="underline hover:text-white" href="https://www.dicebear.com" target="_blank" rel="noopener noreferrer">DiceBear</a>{" "}
-          (kod MIT lisanslı, © Florian Körner). Avatarlar tarayıcınızda üretilir; hiçbir görsel sunucuya gönderilmez.
-        </li>
-        <li>Diğer 24 avatar, emoji ve renk geçişlerinden oluşur; telifli karakter görseli içermez.</li>
-      </ul>
-    </details>
   );
 }
 

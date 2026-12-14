@@ -1,7 +1,8 @@
 "use client";
 
 import type { DragEvent, MouseEvent } from "react";
-import { findAvatar, generatedStyleInfo, parseGeneratedAvatar, type GeneratedStyle } from "@/lib/avatars";
+import { defaultGeneratedAvatar, generatedStyleInfo, parseGeneratedAvatar, type GeneratedStyle } from "@/lib/avatars";
+import { findGalleryAvatar } from "@/lib/avatarCatalog";
 import { useGeneratedAvatar } from "@/lib/dicebear";
 import { useMemberAvatarImage } from "@/lib/memberAvatars";
 
@@ -20,14 +21,22 @@ export function GeneratedAvatarImg({ style, seed, alt, className }: {
   return <img src={uri} alt={alt} className={`${className} no-drag bg-night/60`} {...PROTECTED_MEDIA} />;
 }
 
+/** Galeri görseli (CC0 / kamu malı, statik WebP). */
+export function GalleryAvatarImg({ src, alt, className }: { src: string; alt: string; className: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- 256x256 hazır WebP; optimizasyon gerekmez
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className={`${className} no-drag bg-night/60 object-cover`} {...PROTECTED_MEDIA} />;
+}
+
 /**
- * Avatar önceliği: yüklenen profil fotoğrafı → seçilen çizim/emoji avatar (yalnızca kendi hesabında bilinir) → baş harfler.
+ * Avatar önceliği: yüklenen profil fotoğrafı → galeri görseli → çizim avatar → (kayıtlı kimlik tanınmıyorsa, ör. kaldırılan
+ * eski emoji seti) kullanıcı adından üretilen varsayılan çizim → baş harfler. Seçim yalnızca kendi hesabında bilinir.
  * `className` boyut ve köşe yuvarlaklığını verir (ör. "size-10 rounded-xl"). İpucu (title) gösterilmez; alt metin kalır.
  */
-export function UserAvatar({ userId, hasImage, displayName, avatarId = null, className, textClass = "text-sm" }: {
+export function UserAvatar({ userId, hasImage, displayName, username, avatarId = null, className, textClass = "text-sm" }: {
   userId: number;
   hasImage?: boolean;
   displayName: string;
+  username?: string;
   avatarId?: string | null;
   className: string;
   textClass?: string;
@@ -37,21 +46,20 @@ export function UserAvatar({ userId, hasImage, displayName, avatarId = null, cla
     // eslint-disable-next-line @next/next/no-img-element -- sunucuda yeniden kodlanmış küçük WebP (data URI)
     return <img src={photo} alt={`${displayName} profil fotoğrafı`} className={`${className} no-drag shrink-0 bg-night/60 object-cover`} {...PROTECTED_MEDIA} />;
   }
-  const generated = parseGeneratedAvatar(avatarId);
+  const gallery = findGalleryAvatar(avatarId);
+  if (gallery) return <GalleryAvatarImg src={gallery.src} alt={`${gallery.label} avatar`} className={`${className} shrink-0`} />;
+  const generated = parseGeneratedAvatar(avatarId) ?? (avatarId ? defaultGeneratedAvatar(username ?? displayName) : null);
   if (generated) {
     const label = generatedStyleInfo(generated.style).label;
     return <GeneratedAvatarImg style={generated.style} seed={generated.seed} alt={`${label} avatar`} className={`${className} shrink-0`} />;
   }
-  const emoji = findAvatar(avatarId);
   return (
     <div
-      className={`no-drag grid shrink-0 place-items-center bg-gradient-to-br font-bold text-on-accent ${className} ${textClass} ${emoji ? emoji.gradient : "from-electric to-electric-2"}`}
-      role={emoji ? "img" : undefined}
-      aria-label={emoji ? emoji.label : undefined}
-      aria-hidden={emoji ? undefined : true}
+      className={`no-drag grid shrink-0 place-items-center bg-gradient-to-br from-electric to-electric-2 font-bold text-on-accent ${className} ${textClass}`}
+      aria-hidden
       {...PROTECTED_MEDIA}
     >
-      {emoji ? <span className="text-lg">{emoji.emoji}</span> : displayName.slice(0, 2).toLocaleUpperCase("tr-TR")}
+      {displayName.slice(0, 2).toLocaleUpperCase("tr-TR")}
     </div>
   );
 }

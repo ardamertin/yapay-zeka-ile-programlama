@@ -1,13 +1,27 @@
 // Ağa çıkmayan birim testi: `npm test` (Node yerleşik test koşucusu, TypeScript tip ayıklamasıyla).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  AVATARS, GENERATED_STYLES, encodeGeneratedAvatar, findAvatar, normalizeSeed, parseGeneratedAvatar, randomSeed,
-} from "./avatars.ts";
+import * as avatars from "./avatars.ts";
+import { findGalleryAvatar } from "./avatarCatalog.ts";
 
-test("mevcut 24 avatar korunur", () => {
-  assert.equal(AVATARS.length, 24);
-  assert.equal(findAvatar("marvel-1")?.id, "marvel-1");
+const {
+  GENERATED_STYLES, defaultGeneratedAvatar, encodeGeneratedAvatar, normalizeSeed, parseGeneratedAvatar, randomSeed,
+} = avatars;
+
+test("emoji avatar seti kaldırıldı", () => {
+  assert.equal("AVATARS" in avatars, false);
+  assert.equal("findAvatar" in avatars, false);
+});
+
+test("eski kayıtlı kimlik (ör. marvel-1) tanınmaz ve kullanıcı adından üretilen varsayılan avatara düşülür", () => {
+  for (const legacy of ["marvel-1", "disney-3", "anime-6", "img:marvel:1", "img:", "rastgele"]) {
+    assert.equal(findGalleryAvatar(legacy), null, legacy);
+    assert.equal(parseGeneratedAvatar(legacy), null, legacy);
+  }
+  const fallback = defaultGeneratedAvatar("arda_34");
+  assert.deepEqual(fallback, { style: "thumbs", seed: "arda_34" });
+  assert.ok(GENERATED_STYLES.some((s) => s.key === fallback.style));
+  assert.equal(defaultGeneratedAvatar("   ").seed, "?");
 });
 
 test("altı çizim stili var ve her birinin lisansı CC0 1.0 ya da CC BY 4.0", () => {
