@@ -455,15 +455,18 @@ export interface ScorecardStrategy {
   ci_high: number | null;
   verdict: string;
 }
-/** Risk (VaR) doğruluğu; ölçüm ayrı bir çalışmada eklenecek. Alanlar o çalışmayla kesinleşir. */
+export type VarVerdict = "Hedefe uygun" | "Riski olduğundan az gösteriyor" | "Riski olduğundan fazla gösteriyor" | "Veri yetersiz";
+/** Risk (VaR) doğruluğu: gerçekleşen kaybın VaR'ı aşma oranı (ihlal) ve aynı günlerdeki iki taban (scripts/var_dogruluk.py). */
 export interface ScorecardVarLevel {
-  name?: string;
-  label?: string;
-  confidence_pct?: number;
-  expected_breach_pct?: number | null;
-  observed_breach_pct?: number | null;
-  verdict?: string;
-  baselines?: { label: string; observed_breach_pct: number | null; verdict?: string }[];
+  confidence_pct: number;
+  expected_violation_pct: number;
+  observed_violation_pct: number | null;
+  observations: number;
+  /** Kupiec POF testi p-değeri (H0: ihlal oranı beklenene eşit). */
+  kupiec_p: number | null;
+  baseline_historical_violation_pct: number | null;
+  baseline_ewma_violation_pct: number | null;
+  verdict: VarVerdict;
 }
 export interface ModelScorecard {
   generated_at: string;

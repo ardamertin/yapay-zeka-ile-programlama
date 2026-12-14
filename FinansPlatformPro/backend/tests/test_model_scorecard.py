@@ -52,6 +52,7 @@ def test_missing_file_gives_turkish_error(client, tmp_path, monkeypatch):
 @pytest.mark.parametrize("content", ["{bozuk json", "[]", json.dumps({**CARD, "notes": "tek metin"}),
                                      json.dumps({k: v for k, v in CARD.items() if k != "var_levels"}),
                                      json.dumps({**CARD, "strategies": [{"name": "eksik"}]}),
+                                     json.dumps({**CARD, "var_levels": [{"confidence_pct": 95, "verdict": "Hedefe uygun"}]}),
                                      json.dumps({**CARD, "data_period": {"start": "2024-01-01"}})])
 def test_corrupt_or_wrong_schema_gives_turkish_error(client, card_file, content):
     card_file.write_text(content, encoding="utf-8")
@@ -87,4 +88,5 @@ def test_repository_scorecard_matches_schema_and_size():
     assert os.path.getsize(path) <= 30 * 1024
     ms.clear_cache()
     card = ms.load_scorecard(path)
-    assert card["var_levels"] == [] or all(isinstance(v, dict) for v in card["var_levels"])
+    assert all(v["verdict"] in {"Hedefe uygun", "Riski olduğundan az gösteriyor", "Riski olduğundan fazla gösteriyor",
+                                "Veri yetersiz"} for v in card["var_levels"])

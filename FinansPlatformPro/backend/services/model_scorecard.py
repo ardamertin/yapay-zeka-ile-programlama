@@ -23,6 +23,8 @@ _REQUIRED = {
 _ITEM_KEYS = {
     "direction_models": {"name", "label", "observations", "accuracy_pct", "ci_low", "ci_high", "naive_accuracy_pct", "verdict"},
     "strategies": {"name", "label", "median_diff_pct_points", "ci_low", "ci_high", "verdict"},
+    "var_levels": {"confidence_pct", "expected_violation_pct", "observed_violation_pct", "observations", "kupiec_p",
+                   "baseline_historical_violation_pct", "baseline_ewma_violation_pct", "verdict"},
 }
 
 

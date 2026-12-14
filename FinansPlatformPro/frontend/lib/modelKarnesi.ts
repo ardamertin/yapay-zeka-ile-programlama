@@ -1,5 +1,5 @@
 // Model Karnesi ekranının saf yardımcıları: özet metni ve güven aralığı çubuğu geometrisi JSON'daki sayılardan türetilir.
-import type { ModelScorecard } from "./api";
+import type { ModelScorecard, ScorecardVarLevel } from "./api";
 
 const MINUS = "−";
 const NUM = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -97,10 +97,46 @@ export function summarizeScorecard(card: Pick<ModelScorecard, "direction_models"
     }
   }
 
-  lines.push(card.var_levels.length ? "Risk (VaR) ölçümü aşağıdaki kartta." : "Risk (VaR) doğruluğu henüz ölçülmedi.");
+  lines.push(varSummaryLine(card.var_levels));
   const anyEdge = models.some((m) => ciRelation(m.ci_low, m.ci_high, 50) === "ustunde")
     || strategies.some((s) => ciRelation(s.ci_low, s.ci_high, 0) === "ustunde");
-  return { tone: anyEdge ? "notr" : "uyari", lines };
+  const varMiss = card.var_levels.some((v) => v.verdict === "Riski olduğundan az gösteriyor" || v.verdict === "Riski olduğundan fazla gösteriyor");
+  return { tone: anyEdge && !varMiss ? "notr" : "uyari", lines };
+}
+
+/** Kupiec p-değeri: 4 ondalıkta 0'a yuvarlananlar "<0,0001". */
+export function pValueText(p: number | null | undefined): string {
+  if (p == null || !Number.isFinite(p)) return "—";
+  if (p < 0.0001) return "<0,0001";
+  return p.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
+const VERDICT_PHRASE: Record<string, string> = {
+  "Hedefe uygun": "hedefe uygun",
+  "Riski olduğundan az gösteriyor": "model riski olduğundan az gösteriyor",
+  "Riski olduğundan fazla gösteriyor": "model riski olduğundan fazla gösteriyor",
+  "Veri yetersiz": "veri yetersiz",
+};
+
+/** Özet kutusundaki risk satırı; sayılar ve kararlar yalnızca karneden gelir. */
+export function varSummaryLine(levels: ScorecardVarLevel[]): string {
+  if (!levels.length) return "Risk (VaR) doğruluğu henüz ölçülmedi.";
+  const parts = levels.map((v) => `%${v.confidence_pct} düzeyinde ${pctText(v.observed_violation_pct)} (beklenen ${pctText(v.expected_violation_pct)})`);
+  const verdicts = [...new Set(levels.map((v) => v.verdict))];
+  const tail = verdicts.length === 1
+    ? VERDICT_PHRASE[verdicts[0]] ?? verdicts[0]
+    : levels.map((v) => `%${v.confidence_pct}: ${VERDICT_PHRASE[v.verdict] ?? v.verdict}`).join("; ");
+  return `Risk (VaR) ölçümünde gerçekleşen kayıp modelin sınırını ${parts.join(" ve ")} oranında aştı: ${tail}.`;
+}
+
+/** Ürün ekranındaki %95 VaR'ın yanındaki kısa ölçüm notu; ölçüm yoksa null (ekran "henüz ölçülmedi" der). */
+export function varMeasuredNote(levels: ScorecardVarLevel[] | null | undefined): string | null {
+  const v = levels?.find((x) => x.confidence_pct === 95);
+  if (!v || v.observed_violation_pct == null || v.verdict === "Veri yetersiz") return null;
+  const rate = `kayıp bu sınırı ${pctText(v.observed_violation_pct)} oranında aştı, beklenen ${pctText(v.expected_violation_pct)}`;
+  if (v.verdict === "Riski olduğundan az gösteriyor") return `geçmiş ölçümde bu model riski olduğundan düşük gösterdi: ${rate}`;
+  if (v.verdict === "Riski olduğundan fazla gösteriyor") return `geçmiş ölçümde bu model riski olduğundan yüksek gösterdi: ${rate}`;
+  return `geçmiş ölçümde aşım oranı hedefle uyumluydu: ${rate}`;
 }
 
 export const VAR_NOT_MEASURED = "Risk doğruluğu henüz ölçülmedi";
