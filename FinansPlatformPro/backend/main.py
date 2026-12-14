@@ -34,6 +34,7 @@ from backend.services.ai_engine import AIEngineError
 from backend.services.backtest import BacktestParams, run_backtest
 from backend.services.market_data import MarketDataError
 from backend.services.avatar_image import MAX_DATA_URI_CHARS
+from backend.services.model_scorecard import ScorecardError, load_scorecard
 from backend.services.brokers import create_broker, validate_trading_config
 from backend.services.order_service import OrderService
 from backend.services.portfolio_db import AUTOMATION_LEVELS, ORDER_STATUSES, PASSWORD_REQUIRED, PortfolioError, PortfolioService
@@ -882,6 +883,16 @@ def approve_order(order_id: int, request: Request, user_id: int = Depends(author
 def cancel_order(order_id: int, user_id: int = Depends(authorize_user),
                  orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
     return orders.cancel(user_id, order_id)
+
+
+@app.get("/api/v1/model-karnesi", tags=["Yapay Zekâ"])
+def model_scorecard() -> dict[str, Any]:
+    """Modellerin geçmiş veride ölçülmüş isabeti (dosyadan, süreç içi önbellekli; dış çağrı yok)."""
+    try:
+        card = load_scorecard(settings.model_scorecard_path)
+    except ScorecardError as exc:
+        raise PortfolioError(exc.message, exc.status_code) from None
+    return {**card, "disclaimer": BACKTEST_DISCLAIMER}
 
 
 @app.get("/api/v1/leaderboard", tags=["Portföy"])

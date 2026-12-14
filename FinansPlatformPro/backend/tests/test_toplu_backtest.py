@@ -171,3 +171,25 @@ def test_render_markdown_bolumleri_ve_varsayimlari_icerir():
     assert "VARSAYIM" in md and "%36" in md
     assert "WBA: atlandı" in md and "SOL-USD" in md
     assert "yatırım tavsiyesi değildir" in md
+
+
+def test_summary_json_makine_okunur_ve_md_ile_ayni_hesap():
+    import dataclasses
+    import json
+
+    results = []
+    for i, d in enumerate([-5.0, -2.0, 1.0, 3.0, -8.0]):
+        for sc in ("faizsiz", "faizli"):
+            r = rr(d + i * 0.01, strategy="s1", scenario=sc)
+            results.append(dataclasses.replace(r, eval_start_date=f"2024-12-1{i}", eval_end_date="2026-12-10"))
+    out = tb.summary_json(results, [("WBA", "veri alınamadı")], "2026-12-14", n_boot=200)
+    json.dumps(out, ensure_ascii=False)  # serileştirilebilir
+    assert out["generated_at"] == "2026-12-14"
+    assert out["data_period"] == {"start": "2024-12-10", "end": "2026-12-10"}
+    overall = out["strategies"]["s1"]["faizsiz"]["overall"]
+    stats = tb.summarize([r for r in results if r.scenario == "faizsiz"], n_boot=200)
+    assert overall["median_diff_pct_points"] == round(stats["median_diff"], 2)
+    assert overall["assets"] == 5 and overall["verdict"] == tb.verdict(stats)
+    assert overall["ci_low"] is not None and overall["ci_low"] <= overall["ci_high"]
+    assert out["skipped"] == [{"symbol": "WBA", "reason": "veri alınamadı"}]
+    assert set(out["strategies"]["s1"]) == {"faizsiz", "faizli"}

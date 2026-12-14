@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading, Skeleton, SkeletonLines } from "../ui";
+import { ModelKarnesiNote } from "../ModelKarnesiNote";
 import {
   api, errorMessage, type AutomationLevel, type MessageResponse, type OrderRecord, type OrderStatus,
   type OrdersResponse, type TradingSettings,
@@ -21,17 +22,17 @@ const STALE_WARNING = "Güncel durum alınamadı, gösterilen bilgi eski olabili
 const AUTOMATION_INFO: Record<AutomationLevel, { title: string; detail: string; icon: typeof Sparkles }> = {
   oneri: {
     title: "Yalnızca Öneri",
-    detail: "Yapay zekâ sadece öneri üretir; emir verilmez. Kararı siz, Alım-Satım modülünden elle verirsiniz.",
+    detail: "Model yalnızca deneysel sinyal üretir; emir verilmez. Kararı siz, Alım-Satım modülünden elle verirsiniz.",
     icon: Sparkles,
   },
   onayli: {
     title: "Onaylı Emir",
-    detail: "Risk kontrolünden geçen yapay zekâ kararları 'onay bekliyor' olarak hazırlanır; siz onaylamadan gönderilmez.",
+    detail: "Risk kontrolünden geçen deneysel model sinyalleri 'onay bekliyor' olarak hazırlanır; siz onaylamadan gönderilmez.",
     icon: ListChecks,
   },
   otomatik: {
     title: "Otomatik Emir",
-    detail: "Risk kontrolünden geçen yapay zekâ kararları doğrudan gönderilir. Şimdilik yalnızca sanal (PaperBroker) kasada kullanılabilir.",
+    detail: "Risk kontrolünden geçen deneysel model sinyalleri doğrudan gönderilir. Şimdilik yalnızca sanal (PaperBroker) kasada kullanılabilir.",
     icon: Rocket,
   },
 };
@@ -281,7 +282,7 @@ function EmergencyStop({
   return (
     <Card title="Acil Durdurma" icon={<Siren className="size-4 text-electric" />}>
       <p className="mb-3 text-xs leading-relaxed text-slate-400">
-        Acil durdurma açıldığında hesabınızdan yeni emir verilemez; otomasyon seviyeniz ne olursa olsun yapay zekâ önerileri de gönderime dönüşmez.
+        Acil durdurma açıldığında hesabınızdan yeni emir verilemez; otomasyon seviyeniz ne olursa olsun model sinyalleri de gönderime dönüşmez.
         Yanlışlıkla tetiklenmemesi için etkinleştirme bir onay penceresi ister.
       </p>
       {stale && <StaleWarning className="mb-3" />}
@@ -375,6 +376,7 @@ function AutomationSelector({
           );
         })}
       </div>
+      <ModelKarnesiNote className="mt-3" />
     </Card>
   );
 }
@@ -442,7 +444,7 @@ function PendingOrderCard({ order, busy, onApprove, onReject }: { order: OrderRe
       {order.reason && (
         <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-relaxed text-slate-300">
           <Sparkles className="mt-0.5 size-3.5 shrink-0 text-electric" />
-          <span><span className="font-semibold text-slate-200">Yapay zekâ gerekçesi: </span>{order.reason}</span>
+          <span><span className="font-semibold text-slate-200">Model sinyalinin gerekçesi: </span>{order.reason}</span>
         </p>
       )}
       {order.risk_summary && (

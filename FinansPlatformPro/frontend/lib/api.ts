@@ -433,3 +433,46 @@ export interface BacktestResponse {
 
 export const getBacktest = (symbol: string, period: BacktestPeriod) =>
   api<BacktestResponse>(`/api/v1/backtest?symbol=${encodeURIComponent(symbol)}&period=${period}`);
+
+// ------------------------------------------------------------------ Model Karnesi (geçmiş veride ölçülmüş isabet)
+export interface ScorecardDirectionModel {
+  name: string;
+  label: string;
+  observations: number;
+  accuracy_pct: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  /** Aynı günlerde "fiyat hep yükselir" saf tahmininin isabeti. */
+  naive_accuracy_pct: number | null;
+  verdict: string;
+}
+export interface ScorecardStrategy {
+  name: string;
+  label: string;
+  /** Strateji − al-tut getiri farkının varlıklar arası medyanı (yüzde puan). */
+  median_diff_pct_points: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  verdict: string;
+}
+/** Risk (VaR) doğruluğu; ölçüm ayrı bir çalışmada eklenecek. Alanlar o çalışmayla kesinleşir. */
+export interface ScorecardVarLevel {
+  name?: string;
+  label?: string;
+  confidence_pct?: number;
+  expected_breach_pct?: number | null;
+  observed_breach_pct?: number | null;
+  verdict?: string;
+  baselines?: { label: string; observed_breach_pct: number | null; verdict?: string }[];
+}
+export interface ModelScorecard {
+  generated_at: string;
+  data_period: { start: string | null; end: string | null };
+  direction_models: ScorecardDirectionModel[];
+  strategies: ScorecardStrategy[];
+  var_levels: ScorecardVarLevel[];
+  notes: string[];
+  disclaimer: string;
+}
+
+export const getModelKarnesi = (signal?: AbortSignal) => api<ModelScorecard>("/api/v1/model-karnesi", { signal });

@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { ArrowUpRight, LayoutGrid, Radar as RadarIcon, RefreshCw } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, DecisionBadge, Disclaimer, ErrorNote, Loading, Skeleton } from "../ui";
+import { ModelKarnesiNote } from "../ModelKarnesiNote";
 import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
@@ -113,7 +114,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
 
   return (
     <Card
-      title="AI Fırsat Radarı — En İyi 5"
+      title="Deneysel Sinyal Radarı — Skoru En Yüksek 5"
       icon={<RadarIcon className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-400">
@@ -184,6 +185,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
             {data?.note}
             {pending && " Haber duygusu etkenleri arka planda ekleniyor; sıralama birkaç saniye içinde güncellenecek."}
           </p>
+          <ModelKarnesiNote className="mt-2" />
           <Disclaimer text={data?.disclaimer} />
         </div>
       )}
