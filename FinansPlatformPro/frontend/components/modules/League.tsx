@@ -100,7 +100,7 @@ export function League() {
                               avatarId={self ? avatarId : null} className="size-8 rounded-lg" textClass="text-[11px]" />
                             <span>
                               <span className="font-semibold text-white">{r.display_name}</span>
-                              {self && <span className="ml-1.5 rounded bg-electric/20 px-1 text-[10px] text-amber-300">Siz</span>}
+                              {self && <span className="ml-1.5 rounded bg-electric/20 px-1 text-[10px] text-electric">Siz</span>}
                               <span className="block text-xs text-slate-500">@{r.username}</span>
                             </span>
                           </button>

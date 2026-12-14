@@ -7,9 +7,9 @@ import { useFetch } from "@/lib/hooks";
 import { num, relativeTime } from "@/lib/format";
 
 const TONE: Record<SentimentLabel, { text: string; bg: string; bar: string }> = {
-  Olumlu: { text: "text-emerald-400", bg: "bg-emerald/15 text-emerald-400 ring-emerald/40", bar: "#10B981" },
-  Nötr: { text: "text-slate-300", bg: "bg-slate-500/15 text-slate-300 ring-slate-500/40", bar: "#94A3B8" },
-  Olumsuz: { text: "text-red-400", bg: "bg-coral/15 text-red-400 ring-coral/40", bar: "#EF4444" },
+  Olumlu: { text: "text-emerald-400", bg: "bg-emerald/15 text-emerald-400 ring-emerald/40", bar: "var(--t-up)" },
+  Nötr: { text: "text-slate-300", bg: "bg-slate-500/15 text-slate-300 ring-slate-500/40", bar: "var(--t-muted)" },
+  Olumsuz: { text: "text-red-400", bg: "bg-coral/15 text-red-400 ring-coral/40", bar: "var(--t-down)" },
 };
 
 function signed(score: number) {
@@ -24,16 +24,16 @@ function Gauge({ score, label }: { score: number; label: SentimentLabel }) {
       <svg viewBox="0 0 200 112" className="w-full" role="img" aria-label={`Duygu skoru ${signed(score)}, ${label}`}>
         <defs>
           <linearGradient id="duygu-skala" x1="0" x2="1">
-            <stop offset="0%" stopColor="#EF4444" />
-            <stop offset="50%" stopColor="#64748B" />
-            <stop offset="100%" stopColor="#10B981" />
+            <stop offset="0%" style={{ stopColor: "var(--t-down)" }} />
+            <stop offset="50%" style={{ stopColor: "var(--t-muted)" }} />
+            <stop offset="100%" style={{ stopColor: "var(--t-up)" }} />
           </linearGradient>
         </defs>
         <path d="M 16 100 A 84 84 0 0 1 184 100" fill="none" stroke="url(#duygu-skala)" strokeWidth="14" strokeLinecap="round" opacity="0.9" />
         <g transform={`rotate(${angle} 100 100)`}>
-          <line x1="100" y1="100" x2="100" y2="30" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
+          <line x1="100" y1="100" x2="100" y2="30" className="stroke-fg" strokeWidth="3" strokeLinecap="round" />
         </g>
-        <circle cx="100" cy="100" r="6" fill="#E2E8F0" />
+        <circle cx="100" cy="100" r="6" className="fill-fg" />
       </svg>
       <div className="-mt-1 text-center">
         <p className={`font-mono text-3xl font-bold tabular-nums ${TONE[label].text}`}>{signed(score)}</p>

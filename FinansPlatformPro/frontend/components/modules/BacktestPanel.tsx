@@ -8,7 +8,7 @@ import { Card, Disclaimer, Empty, ErrorNote, Loading, Stat } from "../ui";
 import { chartTheme } from "../charts/CandleChart";
 import { ApiError, errorMessage, getBacktest, type BacktestPeriod, type BacktestResponse, type Catalog } from "@/lib/api";
 import { backtestAssumptions, effectiveStrategyReturn, formatPct, summarizeBacktest, type BacktestTone } from "@/lib/backtest";
-import { useFetch } from "@/lib/hooks";
+import { useFetch, useThemePalette } from "@/lib/hooks";
 import { num, price } from "@/lib/format";
 
 const PERIODS: { value: BacktestPeriod; label: string }[] = [
@@ -44,19 +44,21 @@ function initialCapital(result: BacktestResponse): number | null {
 
 function EquityChart({ curve, baseline }: { curve: BacktestResponse["equity_curve"]; baseline: number | null }) {
   const box = useRef<HTMLDivElement>(null);
+  const palette = useThemePalette();
 
   useEffect(() => {
-    if (!box.current || curve.length === 0) return;
+    if (!box.current || curve.length === 0 || !palette) return;
+    const p = palette;
     const chart = createChart(box.current, {
-      ...chartTheme,
+      ...chartTheme(p),
       autoSize: true,
-      timeScale: { borderColor: "#1E293B", fixLeftEdge: true, fixRightEdge: true },
+      timeScale: { borderColor: p.line, fixLeftEdge: true, fixRightEdge: true },
     });
-    const series = chart.addSeries(LineSeries, { color: "#F0B90B", lineWidth: 2, priceLineVisible: false, title: "Özkaynak" });
+    const series = chart.addSeries(LineSeries, { color: p.accent, lineWidth: 2, priceLineVisible: false, title: "Özkaynak" });
     series.setData(curve.map((p) => ({ time: p.time as Time, value: p.value })));
     if (baseline != null) {
       series.createPriceLine({
-        price: baseline, color: "#94A3B8", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Başlangıç sermayesi",
+        price: baseline, color: p.muted, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Başlangıç sermayesi",
       });
     }
     chart.timeScale().fitContent();
@@ -67,7 +69,7 @@ function EquityChart({ curve, baseline }: { curve: BacktestResponse["equity_curv
       observer.disconnect();
       chart.remove();
     };
-  }, [curve, baseline]);
+  }, [curve, baseline, palette]);
 
   return <div ref={box} className="h-[260px] w-full sm:h-[320px]" />;
 }
@@ -116,7 +118,7 @@ function AssetPicker({ disabled }: { disabled: boolean }) {
             }`}
           >
             <span className="block font-mono font-semibold">{a.symbol.replace(".IS", "")}</span>
-            <span className="block max-w-[140px] truncate text-[10px] text-slate-500">{a.name}</span>
+            <span className={`block max-w-[140px] truncate text-[10px] ${selected.symbol === a.symbol ? "text-slate-300" : "text-slate-500"}`}>{a.name}</span>
           </button>
         ))}
       </div>

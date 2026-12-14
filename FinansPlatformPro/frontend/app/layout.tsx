@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { AppProvider } from "@/components/AppContext";
 import { API_BASE, FALLBACK_APP_NAME } from "@/lib/api";
+import { DEFAULT_THEME, THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter" });
@@ -32,11 +33,15 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport: Viewport = { themeColor: "#060913" };
+export const viewport: Viewport = { colorScheme: "dark" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="tr">
+    // Tema ilk boyamadan önce satır içi betikle atanır (titreme olmaz); bu yüzden data-theme sunucu çıktısından farklı olabilir.
+    <html lang="tr" data-theme={DEFAULT_THEME} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className={`${inter.variable} ${jetbrains.variable} min-h-screen font-sans antialiased`}>
         <AppProvider>{children}</AppProvider>
       </body>

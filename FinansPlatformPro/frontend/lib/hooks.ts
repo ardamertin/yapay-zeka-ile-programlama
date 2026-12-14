@@ -3,6 +3,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "./api";
 import { readCache, writeCache } from "./cache";
+import { readPalette, type ChartPalette } from "./theme";
+
+/**
+ * Etkin temanın grafik paleti (CSS --t-* değişkenlerinden). <html data-theme> değişince yeniden okunur;
+ * grafikler bu değeri bağımlılık olarak kullanıp yeniden boyanır. İlk boyamadan önce null döner.
+ */
+export function useThemePalette(): ChartPalette | null {
+  const [palette, setPalette] = useState<ChartPalette | null>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    let current: string | null = null;
+    const read = () => {
+      const theme = root.getAttribute("data-theme");
+      if (theme === current) return;
+      current = theme;
+      const style = getComputedStyle(root);
+      setPalette(readPalette((name) => style.getPropertyValue(name)));
+    };
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return palette;
+}
 
 export interface FetchState<T> {
   data: T | null;

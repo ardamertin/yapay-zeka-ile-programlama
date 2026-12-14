@@ -8,6 +8,7 @@ import {
 import { clearCache, readCache, writeCache } from "@/lib/cache";
 import { primeMemberAvatar } from "@/lib/memberAvatars";
 import type { DisplayCurrency } from "@/lib/currency";
+import { applyPrefsToRoot, DEFAULT_PREFS, parsePrefs, prefsKey, TOKEN_KEY, USER_KEY, type Density, type Prefs, type ThemeId } from "@/lib/theme";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -44,6 +45,12 @@ interface AppState {
   /** Hamburger menüsündeki görünüm para birimi tercihi (cüzdan özetinde hangi tutarın öncelikli gösterileceği). */
   displayCurrency: DisplayCurrency;
   setDisplayCurrency: (c: DisplayCurrency) => void;
+  /** Renk teması (Altın / Neon); giriş ekranında her zaman varsayılan tema kullanılır. */
+  theme: ThemeId;
+  setTheme: (t: ThemeId) => void;
+  /** Görünüm yoğunluğu. Tema, yoğunluk ve para birimi profile özel `fc.prefs.<userId>` anahtarında saklanır. */
+  density: Density;
+  setDensity: (d: Density) => void;
   /** Profil avatarı (Süper Kahraman/Masal/Dizi/Anime kategorili 24 seçenekten biri); kullanıcıya özel saklanır. */
   avatarId: string | null;
   setAvatar: (id: string | null) => void;
@@ -57,9 +64,8 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null);
-const USER_KEY = "fc.user_id";
-const TOKEN_KEY = "fc.token";
-const CURRENCY_KEY = "fc.currency";
+const LEGACY_CURRENCY_KEY = "fc.currency";
+const LEGACY_DENSITY_KEY = "fc.density";
 const AVATAR_PREFIX = "fc.avatar.";
 const BIO_PREFIX = "fc.bio.";
 const WATCHLIST_PREFIX = "fc.watchlist.";
@@ -82,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioVersion, setPortfolioVersion] = useState(0);
   const [selected, setSelected] = useState<SelectedAsset>({ symbol: "THYAO.IS", name: "Türk Hava Yolları" });
-  const [displayCurrency, setDisplayCurrencyState] = useState<DisplayCurrency>("TRY");
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [avatarId, setAvatarIdState] = useState<string | null>(null);
   const [bio, setBioState] = useState("");
   const [watchlist, setWatchlist] = useState<string[]>([]);
@@ -106,19 +112,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.title = `${appName} — Yapay Zekâ Destekli Finans Terminali`;
   }, [appName]);
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(CURRENCY_KEY);
-      if (stored === "TRY" || stored === "USD" || stored === "EUR") setDisplayCurrencyState(stored);
-    } catch {}
+  const updatePrefs = useCallback((patch: Partial<Prefs>) => {
+    setPrefs((old) => {
+      const next = { ...old, ...patch };
+      applyPrefsToRoot(document.documentElement, next);
+      const current = userRef.current;
+      if (current) {
+        try {
+          localStorage.setItem(prefsKey(current.id), JSON.stringify(next));
+        } catch {}
+      }
+      return next;
+    });
   }, []);
-
-  const setDisplayCurrency = useCallback((c: DisplayCurrency) => {
-    setDisplayCurrencyState(c);
-    try {
-      localStorage.setItem(CURRENCY_KEY, c);
-    } catch {}
-  }, []);
+  const setDisplayCurrency = useCallback((currency: DisplayCurrency) => updatePrefs({ currency }), [updatePrefs]);
+  const setTheme = useCallback((theme: ThemeId) => updatePrefs({ theme }), [updatePrefs]);
+  const setDensity = useCallback((density: Density) => updatePrefs({ density }), [updatePrefs]);
 
   const setAvatar = useCallback((id: string | null) => {
     setAvatarIdState(id);
@@ -154,6 +163,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const isWatchlisted = useCallback((symbol: string) => watchlist.includes(symbol), [watchlist]);
+
+  // Tercihler profile özeldir: oturum açılınca o profilinkiler (yoksa eski cihaz ayarları) yüklenir;
+  // giriş ekranında varsayılanlar (Altın) uygulanır. Kayıtlı oturum doğrulanırken ilk boyama betiğinin seçimi korunur.
+  useEffect(() => {
+    if (!user) {
+      if (!authReady) return;
+      setPrefs(DEFAULT_PREFS);
+      applyPrefsToRoot(document.documentElement, DEFAULT_PREFS);
+      return;
+    }
+    let next = DEFAULT_PREFS;
+    try {
+      const raw = localStorage.getItem(prefsKey(user.id));
+      next = raw
+        ? parsePrefs(raw)
+        : parsePrefs(JSON.stringify({ currency: localStorage.getItem(LEGACY_CURRENCY_KEY), density: localStorage.getItem(LEGACY_DENSITY_KEY) }));
+    } catch {}
+    setPrefs(next);
+    applyPrefsToRoot(document.documentElement, next);
+  }, [user?.id, authReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Giriş yapan kullanıcı değiştiğinde o kullanıcıya özel kayıtlı avatar/biyografi/izleme listesi yüklenir.
   useEffect(() => {
@@ -316,12 +345,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       appName, config, backendOnline, authReady, authNotice, skipAuthWait, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
-      selected, selectAsset: setSelected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
+      selected, selectAsset: setSelected, notify, displayCurrency: prefs.currency, setDisplayCurrency,
+      theme: prefs.theme, setTheme, density: prefs.density, setDensity, avatarId, setAvatar,
       bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
     }),
     [
       appName, config, backendOnline, authReady, authNotice, skipAuthWait, user, portfolio, portfolioVersion, login, logout, refreshPortfolio,
-      selected, notify, displayCurrency, setDisplayCurrency, avatarId, setAvatar,
+      selected, notify, prefs, setDisplayCurrency, setTheme, setDensity, avatarId, setAvatar,
       bio, setBio, watchlist, toggleWatchlist, isWatchlisted,
     ],
   );

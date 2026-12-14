@@ -31,11 +31,11 @@ const PERIODS = [
 ];
 
 const OVERLAY_LABELS: { key: keyof Overlays; label: string; color: string }[] = [
-  { key: "ema9", label: "EMA 9", color: "#F59E0B" },
-  { key: "ema21", label: "EMA 21", color: "#A855F7" },
-  { key: "bollinger", label: "Bollinger Bantları", color: "#3B82F6" },
-  { key: "anomalies", label: "Anomali İşaretçileri", color: "#DC2626" },
-  { key: "volume", label: "Hacim", color: "#64748B" },
+  { key: "ema9", label: "EMA 9", color: "var(--t-chart-1)" },
+  { key: "ema21", label: "EMA 21", color: "var(--t-chart-2)" },
+  { key: "bollinger", label: "Bollinger Bantları", color: "var(--t-chart-3)" },
+  { key: "anomalies", label: "Anomali İşaretçileri", color: "var(--t-down)" },
+  { key: "volume", label: "Hacim", color: "var(--t-muted)" },
 ];
 
 export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
@@ -91,7 +91,7 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
                   }`}
                 >
                   <span className="block font-mono font-semibold">{a.symbol.replace(".IS", "")}</span>
-                  <span className="block max-w-[140px] truncate text-[10px] text-slate-500">{a.name}</span>
+                  <span className={`block max-w-[140px] truncate text-[10px] ${selected.symbol === a.symbol ? "text-slate-300" : "text-slate-500"}`}>{a.name}</span>
                 </button>
               ))}
             </div>
@@ -132,7 +132,7 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
                 <button
                   key={p.value}
                   onClick={() => setPeriod(p.value)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${period === p.value ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${period === p.value ? "bg-electric text-on-accent" : "text-slate-400 hover:text-white"}`}
                 >
                   {p.label}
                 </button>
@@ -369,8 +369,8 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
           </p>
           {history.length > 0 ? <RiskConeChart history={history} forecast={data} /> : <Empty text="Geçmiş fiyat verisi bekleniyor…" />}
           <div className="mt-1 flex flex-wrap gap-3 text-[11px] text-slate-500">
-            <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm bg-[#152748]" /> %5–%95 aralığı</span>
-            <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm bg-[#1F3D73]" /> %25–%75 aralığı</span>
+            <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in srgb, var(--t-accent) 16%, var(--t-card))" }} /> %5–%95 aralığı</span>
+            <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: "color-mix(in srgb, var(--t-accent) 32%, var(--t-card))" }} /> %25–%75 aralığı</span>
             <span className="flex items-center gap-1"><span className="h-0.5 w-3 bg-emerald" /> Medyan senaryo</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">

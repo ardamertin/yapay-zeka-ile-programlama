@@ -188,7 +188,7 @@ export function AuthForm() {
             role="tab"
             aria-selected={mode === m}
             onClick={() => switchMode(m)}
-            className={`rounded-lg py-2 transition ${mode === m ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
+            className={`rounded-lg py-2 transition ${mode === m ? "bg-electric text-on-accent" : "text-slate-400 hover:text-white"}`}
           >
             {m === "giris" ? "Giriş Yap" : "Kayıt Ol"}
           </button>
@@ -318,7 +318,7 @@ function AvatarSettings({ defaultOpen = false }: { defaultOpen?: boolean }) {
             role="tab"
             aria-selected={tab === c.key}
             onClick={() => setTab(c.key)}
-            className={`flex-1 whitespace-nowrap rounded-md px-2 py-1.5 transition ${tab === c.key ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
+            className={`flex-1 whitespace-nowrap rounded-md px-2 py-1.5 transition ${tab === c.key ? "bg-electric text-on-accent" : "text-slate-400 hover:text-white"}`}
           >
             {c.label}
           </button>

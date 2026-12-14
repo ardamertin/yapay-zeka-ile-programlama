@@ -105,10 +105,10 @@ function OrderTicket() {
       ) : (
         <>
           <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg border border-line bg-night/60 p-1 text-sm font-semibold">
-            <button onClick={() => setSide("al")} className={`rounded-md py-1.5 transition ${side === "al" ? "bg-emerald text-white" : "text-slate-400 hover:text-white"}`}>
+            <button onClick={() => setSide("al")} className={`rounded-md py-1.5 transition ${side === "al" ? "bg-emerald text-on-signal" : "text-slate-400 hover:text-white"}`}>
               Al
             </button>
-            <button onClick={() => setSide("sat")} className={`rounded-md py-1.5 transition ${side === "sat" ? "bg-coral text-white" : "text-slate-400 hover:text-white"}`}>
+            <button onClick={() => setSide("sat")} className={`rounded-md py-1.5 transition ${side === "sat" ? "bg-coral text-on-signal" : "text-slate-400 hover:text-white"}`}>
               Sat
             </button>
           </div>
@@ -257,7 +257,7 @@ function TransactionHistory() {
                   <td className="py-2 pr-2 text-xs text-slate-400">{dateTime(t.created_at)}</td>
                   <td className="py-2 pr-2">
                     <span
-                      className={`badge ${t.kind === "ALIS" ? "bg-emerald/15 text-emerald-400" : t.kind === "SATIS" ? "bg-coral/15 text-red-400" : "bg-electric/15 text-amber-300"}`}
+                      className={`badge ${t.kind === "ALIS" ? "bg-emerald/15 text-emerald-400" : t.kind === "SATIS" ? "bg-coral/15 text-red-400" : "bg-electric/15 text-electric"}`}
                     >
                       {t.kind_label}
                     </span>

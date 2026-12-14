@@ -20,8 +20,8 @@ export function AuthSplash() {
   return (
     <div className="grid min-h-screen place-items-center">
       <div className="flex flex-col items-center gap-3 text-sm text-slate-400">
-        <div {...PROTECTED_MEDIA} className="no-drag grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_32px_-4px_rgba(240,185,11,0.8)]">
-          <Activity className="size-6 text-night" />
+        <div {...PROTECTED_MEDIA} className="no-drag grid size-12 place-items-center rounded-2xl bg-accent-grad shadow-glow-lg">
+          <Activity className="size-6 text-on-accent" />
         </div>
         <p className="font-semibold text-white">{appName}</p>
         <p className="flex items-center gap-2">
@@ -51,12 +51,12 @@ export function AuthGate() {
           className="pointer-events-none absolute inset-0 opacity-60"
           style={{
             backgroundImage:
-              "radial-gradient(600px 400px at 20% 20%, rgba(240,185,11,0.16), transparent 60%), radial-gradient(500px 400px at 80% 90%, rgba(16,185,129,0.12), transparent 60%)",
+              "radial-gradient(600px 400px at 20% 20%, color-mix(in srgb, var(--t-glow) 16%, transparent), transparent 60%), radial-gradient(500px 400px at 80% 90%, color-mix(in srgb, var(--t-glow-2) 12%, transparent), transparent 60%)",
           }}
         />
         <div className="relative flex items-center gap-3">
-          <div {...PROTECTED_MEDIA} className="no-drag grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_28px_-4px_rgba(240,185,11,0.8)]">
-            <Activity className="size-6 text-night" />
+          <div {...PROTECTED_MEDIA} className="no-drag grid size-11 place-items-center rounded-2xl bg-accent-grad shadow-glow-lg">
+            <Activity className="size-6 text-on-accent" />
           </div>
           <div>
             <p className="text-xl font-bold tracking-tight text-white">{appName}</p>
@@ -66,7 +66,7 @@ export function AuthGate() {
 
         <div className="relative max-w-xl">
           <h1 className="text-4xl font-bold leading-tight tracking-tight text-white xl:text-5xl">
-            Piyasaları yapay zekâyla <span className="bg-gradient-to-r from-electric to-amber-500 bg-clip-text text-transparent">okuyun</span>.
+            Piyasaları yapay zekâyla <span className="bg-accent-grad bg-clip-text text-transparent">okuyun</span>.
           </h1>
           <p className="mt-4 text-base leading-relaxed text-slate-400">
             Canlı veriler, açıklanabilir deneysel model sinyalleri ve risk analizi tek terminalde. {money(initial.TRY, "TRY", 0)} ve{" "}
@@ -96,8 +96,8 @@ export function AuthGate() {
       <section className="flex min-h-screen flex-col justify-center px-4 py-10 sm:px-8">
         <div className="mx-auto w-full max-w-[420px]">
           <div className="mb-6 flex items-center gap-3 lg:hidden">
-            <div {...PROTECTED_MEDIA} className="no-drag grid size-10 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600">
-              <Activity className="size-5 text-night" />
+            <div {...PROTECTED_MEDIA} className="no-drag grid size-10 place-items-center rounded-xl bg-accent-grad">
+              <Activity className="size-5 text-on-accent" />
             </div>
             <div>
               <p className="text-lg font-bold text-white">{appName}</p>

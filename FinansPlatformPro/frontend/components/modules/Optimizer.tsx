@@ -96,7 +96,7 @@ export function Optimizer() {
               key={p}
               onClick={() => setProfile(p)}
               className={`rounded-md py-1.5 transition ${
-                profile === p ? (p === "dusuk" ? "bg-emerald text-white" : p === "orta" ? "bg-electric text-night" : "bg-coral text-white") : "text-slate-400 hover:text-white"
+                profile === p ? (p === "dusuk" ? "bg-emerald text-on-signal" : p === "orta" ? "bg-electric text-on-accent" : "bg-coral text-on-signal") : "text-slate-400 hover:text-white"
               }`}
             >
               {profiles[p]}
@@ -237,7 +237,7 @@ function Donut({ allocations }: { allocations: Optimization["allocations"] }) {
   return (
     <div className="relative mx-auto size-[220px]">
       <svg viewBox="0 0 200 200" className="size-full -rotate-90" role="img" aria-label="Portföy ağırlık dağılımı pasta grafiği">
-        <circle cx="100" cy="100" r={r} fill="none" stroke="#1E293B" strokeWidth="26" />
+        <circle cx="100" cy="100" r={r} fill="none" className="stroke-line" strokeWidth="26" />
         {active.map((a) => {
           const i = allocations.indexOf(a);
           const len = (a.weight_pct / 100) * c;
