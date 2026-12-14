@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
-  applyPrefsToRoot, contrastRatio, DEFAULT_PREFS, mixHex, parsePrefs, prefsKey, readPalette, rgba, THEME_BOOT_SCRIPT, THEMES,
+  applyPrefsToRoot, applyThemeColor, contrastRatio, DEFAULT_PREFS, mixHex, parsePrefs, prefsKey, readPalette, rgba, THEME_BOOT_SCRIPT, THEME_COLORS, THEMES,
 } from "./theme.ts";
 
 const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
@@ -119,4 +119,49 @@ test("her iki temada metin/zemin kontrastı WCAG AA (≥ 4.5:1)", () => {
     }
   }
   if (process.env.KONTRAST_TABLOSU) console.log(rows.join("\n"));
+});
+
+function fakeDoc(metaCount) {
+  const metas = Array.from({ length: metaCount }, () => ({ attrs: {}, setAttribute(n, v) { this.attrs[n] = v; } }));
+  const appended = [];
+  return {
+    metas,
+    appended,
+    querySelectorAll: (s) => (s === 'meta[name="theme-color"]' ? metas : []),
+    createElement: () => ({ attrs: {}, setAttribute(n, v) { this.attrs[n] = v; } }),
+    head: { appendChild: (n) => appended.push(n) },
+  };
+}
+
+test("tarayıcı çubuğu rengi her temanın arka planıyla aynıdır ve tema değişince güncellenir", () => {
+  for (const { id } of THEMES) assert.equal(THEME_COLORS[id].toLowerCase(), themeVars(id)["--t-bg"].toLowerCase(), id);
+  const doc = fakeDoc(1);
+  applyThemeColor(doc, "neon");
+  assert.equal(doc.metas[0].attrs.content, THEME_COLORS.neon);
+  applyThemeColor(doc, "altin");
+  assert.equal(doc.metas[0].attrs.content, THEME_COLORS.altin);
+  const empty = fakeDoc(0);
+  applyThemeColor(empty, "neon");
+  assert.deepEqual(empty.appended[0].attrs, { name: "theme-color", content: THEME_COLORS.neon });
+});
+
+test("ilk boyama betiği mevcut theme-color etiketini profil temasına çeker", () => {
+  const meta = { attrs: {}, setAttribute(n, v) { this.attrs[n] = v; } };
+  const root = fakeRoot();
+  const store = { "fc.user_id": "7", "fc.token": "x", "fc.prefs.7": '{"theme":"neon"}' };
+  vm.runInNewContext(THEME_BOOT_SCRIPT, {
+    window: { localStorage: { getItem: (k) => store[k] ?? null } },
+    document: { documentElement: root, querySelectorAll: () => [meta] },
+  });
+  assert.equal(meta.attrs.content, THEME_COLORS.neon);
+
+  const appended = [];
+  vm.runInNewContext(THEME_BOOT_SCRIPT, {
+    window: { localStorage: { getItem: () => null } },
+    document: {
+      documentElement: fakeRoot(), querySelectorAll: () => [], head: { appendChild: (n) => appended.push(n) },
+      createElement: () => ({ attrs: {}, setAttribute(n, v) { this.attrs[n] = v; } }),
+    },
+  });
+  assert.deepEqual(appended[0].attrs, { name: "theme-color", content: THEME_COLORS.altin });
 });

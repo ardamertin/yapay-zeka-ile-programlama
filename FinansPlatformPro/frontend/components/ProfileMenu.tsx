@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
-import { ArrowLeftRight, Check, LogOut, Palette, ShieldCheck, UserPen, X } from "lucide-react";
+import { ArrowLeftRight, Check, LogOut, Palette, ShieldCheck, UserPen } from "lucide-react";
 import { useApp } from "./AppContext";
 import { THEMES } from "@/lib/theme";
-import { ProfileEditor } from "./AccountCard";
+import { ProfilePage } from "./ProfilePage";
 import { PROTECTED_MEDIA, UserAvatar } from "./UserAvatar";
 
 type ItemId = "duzenle" | "degistir" | "cikis";
@@ -17,7 +16,7 @@ const ITEMS: { id: ItemId; label: string; icon: typeof UserPen; danger?: boolean
 
 /** Üst çubuğun sağındaki yuvarlak avatar düğmesi ve profil menüsü (klavyeyle gezilebilir; Esc ve dışarı tıklama kapatır). */
 export function ProfileMenu() {
-  const { user, logout, avatarId, theme, setTheme } = useApp();
+  const { user, logout, avatarId, theme, setTheme, notify } = useApp();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -28,6 +27,8 @@ export function ProfileMenu() {
     setOpen(false);
     if (returnFocus) buttonRef.current?.focus();
   }, []);
+
+  const closeEditor = useCallback(() => setEditing(false), []);
 
   useEffect(() => {
     if (!open) return;
@@ -43,8 +44,10 @@ export function ProfileMenu() {
 
   const choose = (id: ItemId) => {
     close(id === "duzenle");
-    if (id === "duzenle") setEditing(true);
-    else logout(); // "Hesap değiştir" şimdilik çıkış yapıp giriş ekranına götürür
+    if (id === "duzenle") return setEditing(true);
+    // Hesap değiştirirken mevcut oturum kapanır; giriş ekranı bu cihazdaki hesaplarla "Kim giriş yapıyor?" olarak açılır.
+    logout();
+    if (id === "degistir") notify("Oturumunuz kapatıldı. Devam edecek hesabı seçin.", "info");
   };
 
   const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -164,57 +167,7 @@ export function ProfileMenu() {
         </div>
       )}
 
-      {editing && <ProfileDialog onClose={() => {
-        setEditing(false);
-        buttonRef.current?.focus();
-      }} />}
+      {editing && <ProfilePage onClose={closeEditor} returnFocusRef={buttonRef} />}
     </div>
-  );
-}
-
-/** "Profili düzenle": avatar ve şifre ayarlarını içeren pencere (Esc ve arka plana tıklama kapatır). */
-function ProfileDialog({ onClose }: { onClose: () => void }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    panelRef.current?.focus();
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [onClose]);
-
-  // Başlık backdrop-filter kullandığı için pencere, başlığın içine hapsolmasın diye doğrudan <body>'ye çizilir.
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-16 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profil-duzenle-baslik"
-        className="card w-full max-w-md p-4 outline-none"
-      >
-        <div className="mb-1 flex items-center justify-between">
-          <h2 id="profil-duzenle-baslik" className="card-title">
-            <UserPen className="size-4 text-electric" /> Profili düzenle
-          </h2>
-          <button type="button" className="btn-ghost px-2 py-1" onClick={onClose} aria-label="Kapat">
-            <X className="size-4" />
-          </button>
-        </div>
-        <ProfileEditor />
-      </div>
-    </div>,
-    document.body,
   );
 }

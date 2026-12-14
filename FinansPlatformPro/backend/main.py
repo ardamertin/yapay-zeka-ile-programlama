@@ -154,6 +154,7 @@ RATE_RULES = [
          settings.rate_limit_trade),
     # Profil fotoğrafı yazma/silme "işlem" kotasını paylaşır; okuma (lig listesi) ayrı ve daha geniş kotadadır.
     rule("islem", "PUT,DELETE", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade),
+    rule("islem", "PATCH", USER_PATH + r"/profile/?$", settings.rate_limit_trade),
     rule("avatar_okuma", "GET", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade * 4),
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
     rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
@@ -192,7 +193,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_origin_regex=settings.cors_origin_regex,
     allow_credentials=False,  # oturum çerez değil Authorization başlığıyla taşınır
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "WWW-Authenticate"],
     max_age=600,
@@ -330,6 +331,11 @@ class SetPasswordRequest(BaseModel):
     @classmethod
     def password_strong(cls, value: Any) -> str:
         return _password_or_error(value, None, "Yeni şifre girilmelidir.")
+
+
+class UpdateProfileRequest(BaseModel):
+    # Uzunluk ve karakter kuralları serviste uygulanır (Türkçe 422); alan sınırı yalnızca aşırı büyük gövdeleri keser.
+    display_name: str = Field(max_length=500)
 
 
 class AvatarImageRequest(BaseModel):
@@ -727,6 +733,14 @@ def set_password(body: SetPasswordRequest, request: Request, user_id: int = Depe
     user = svc.set_password(user_id, body.password, body.current_password, ip=client_ip(request))
     return {"message": "Şifreniz kaydedildi. Bundan sonra girişte bu şifre istenecek.", "user": user,
             "token": create_token(user_id)}
+
+
+@app.patch("/api/v1/users/{user_id}/profile", tags=["Portföy"])
+def update_profile(body: UpdateProfileRequest, user_id: int = Depends(require_owner),
+                   svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Yalnızca oturum sahibi kendi görünen adını değiştirir; kullanıcı adı değişmez."""
+    user = svc.set_display_name(user_id, body.display_name)
+    return {"message": "Görünen adınız güncellendi.", "user": user}
 
 
 @app.put("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])

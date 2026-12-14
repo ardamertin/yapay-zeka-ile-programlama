@@ -51,7 +51,7 @@ export function passwordProblem(password: string, username: string, brand: strin
   return null;
 }
 
-function PasswordInput({ value, onChange, placeholder, autoComplete, autoFocus, required = true }: {
+export function PasswordInput({ value, onChange, placeholder, autoComplete, autoFocus, required = true }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -260,17 +260,7 @@ export function AuthForm() {
   );
 }
 
-// ------------------------------------------------------------------ profil düzenleme (üst çubuktaki profil menüsünden açılır)
-/** Avatar seçimi ve şifre değiştirme; "Profili düzenle" penceresinin içeriği. */
-export function ProfileEditor() {
-  return (
-    <div>
-      <AvatarSettings />
-      <PasswordSettings />
-    </div>
-  );
-}
-
+// ------------------------------------------------------------------ profil düzenleme ("Profili düzenle" sayfasının parçaları)
 /** Eski PIN'li hesaplarda şifre belirlemek zorunludur: bu kart yalnızca o durumda kenar çubuğunda görünür. */
 export function PasswordUpgradeCard() {
   const { user } = useApp();
@@ -286,7 +276,7 @@ export function PasswordUpgradeCard() {
 }
 
 /** Geçerli avatar ve "Profil resmi seç" penceresini açan düğme. */
-function AvatarSettings() {
+export function AvatarSettings() {
   const { user, avatarId } = useApp();
   const [open, setOpen] = useState(false);
   if (!user) return null;
@@ -306,7 +296,7 @@ function AvatarSettings() {
   );
 }
 
-function PasswordSettings() {
+export function PasswordSettings() {
   const { user, login, notify, appName } = useApp();
   const [opened, setOpen] = useState(false);
   const [password, setPassword] = useState("");

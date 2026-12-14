@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Dices, ImageUp, Trash, X } from "lucide-react";
 import { useApp } from "./AppContext";
+import { useFocusTrap } from "@/lib/focusTrap";
 import { api, errorMessage } from "@/lib/api";
 import {
   encodeGeneratedAvatar, GENERATED_STYLES, generatedStyleInfo, MAX_SEED_LENGTH, normalizeSeed, parseGeneratedAvatar,
@@ -29,8 +30,9 @@ export function AvatarPickerDialog({ onClose }: { onClose: () => void }) {
     user?.has_avatar_image ? "fotograf" : parseGeneratedAvatar(avatarId) ? "cizim" : "galeri",
   );
 
+  useFocusTrap(panelRef);
+
   useEffect(() => {
-    panelRef.current?.focus();
     // Bu pencere "Profili düzenle" penceresinin üstünde açılır: Esc yalnızca bunu kapatsın diye yakalama evresinde durdurulur.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;

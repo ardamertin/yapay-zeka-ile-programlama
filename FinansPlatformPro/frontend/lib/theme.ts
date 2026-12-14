@@ -42,11 +42,33 @@ export function applyPrefsToRoot(root: { setAttribute(n: string, v: string): voi
   root.classList.toggle("compact", prefs.density === "compact");
 }
 
+/** Tarayıcı çubuğu rengi (viewport themeColor): her temanın arka planı (`--t-bg`) ile aynıdır. */
+export const THEME_COLORS: Record<ThemeId, string> = { altin: "#0b0e11", neon: "#070814" };
+
+interface MetaHost {
+  querySelectorAll(selector: string): ArrayLike<{ setAttribute(n: string, v: string): void }>;
+  createElement(tag: "meta"): { setAttribute(n: string, v: string): void };
+  head: { appendChild(node: unknown): unknown } | null;
+}
+
+/** `<meta name="theme-color">` içeriğini temaya göre günceller; etiket yoksa oluşturur. */
+export function applyThemeColor(doc: MetaHost, theme: ThemeId): void {
+  const color = THEME_COLORS[theme] ?? THEME_COLORS[DEFAULT_THEME];
+  const metas = doc.querySelectorAll('meta[name="theme-color"]');
+  for (let i = 0; i < metas.length; i++) metas[i].setAttribute("content", color);
+  if (metas.length === 0 && doc.head) {
+    const meta = doc.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", color);
+    doc.head.appendChild(meta);
+  }
+}
+
 /**
  * İlk boyamadan önce çalışan satır içi betik (FOUC önleme). Kayıtlı oturum varsa o profilin temasını,
  * yoksa (giriş ekranı) varsayılan "Altın" temasını uygular. Depolama erişilemezse sessizce varsayılana döner.
  */
-export const THEME_BOOT_SCRIPT = `(function(){var t=${JSON.stringify(DEFAULT_THEME)},c=false;try{var s=window.localStorage,u=s.getItem(${JSON.stringify(USER_KEY)});if(u&&s.getItem(${JSON.stringify(TOKEN_KEY)})){var p=JSON.parse(s.getItem(${JSON.stringify(PREFS_PREFIX)}+u)||"{}")||{};if(p.theme==="neon"||p.theme==="altin")t=p.theme;c=p.density==="compact";}}catch(e){}var r=document.documentElement;r.setAttribute("data-theme",t);if(c)r.classList.add("compact");})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var t=${JSON.stringify(DEFAULT_THEME)},c=false;try{var s=window.localStorage,u=s.getItem(${JSON.stringify(USER_KEY)});if(u&&s.getItem(${JSON.stringify(TOKEN_KEY)})){var p=JSON.parse(s.getItem(${JSON.stringify(PREFS_PREFIX)}+u)||"{}")||{};if(p.theme==="neon"||p.theme==="altin")t=p.theme;c=p.density==="compact";}}catch(e){}var r=document.documentElement;r.setAttribute("data-theme",t);if(c)r.classList.add("compact");try{var k=${JSON.stringify(THEME_COLORS)}[t],m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].setAttribute("content",k);if(!m.length){var e=document.createElement("meta");e.setAttribute("name","theme-color");e.setAttribute("content",k);document.head.appendChild(e);}}catch(e){}})();`;
 
 /* ---------- Renk yardımcıları (grafikler ve kontrast denetimi) ---------- */
 

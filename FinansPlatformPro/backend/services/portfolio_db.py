@@ -20,7 +20,7 @@ from sqlalchemy.pool import StaticPool
 from backend.core.config import normalize_database_url, settings
 from backend.services.avatar_image import AvatarImageError, sanitize_avatar_image
 from backend.core.security import (
-    DISPLAY_NAME_RULE, USERNAME_RULE, hash_ip, hash_password, is_safe_text, is_valid_username, password_problem,
+    DISPLAY_NAME_LENGTH_RULE, DISPLAY_NAME_MAX_LENGTH, DISPLAY_NAME_RULE, USERNAME_RULE, hash_ip, hash_password, is_safe_text, is_valid_username, password_problem,
     verify_password,
 )
 
@@ -350,7 +350,7 @@ class PortfolioService:
             raise PortfolioError(USERNAME_RULE, 422)
         username = username.lower()
         display_name = (display_name or "").strip() or username
-        if len(display_name) > 100 or not is_safe_text(display_name):
+        if len(display_name) > DISPLAY_NAME_MAX_LENGTH or not is_safe_text(display_name):
             raise PortfolioError(DISPLAY_NAME_RULE, 422)
         if not password:
             raise PortfolioError(PASSWORD_REQUIRED, 422)
@@ -457,6 +457,19 @@ class PortfolioService:
             if user is None:
                 return None
             return "password" if user.credential_kind == "password" and user.pin_hash else "legacy"
+
+    # ---------------------------------------------------------------- görünen ad
+    def set_display_name(self, user_id: int, display_name: object) -> dict[str, Any]:
+        """Yalnızca görünen adı değiştirir; kullanıcı adı hiçbir zaman değişmez."""
+        clean = display_name.strip() if isinstance(display_name, str) else ""
+        if not clean or len(clean) > DISPLAY_NAME_MAX_LENGTH:
+            raise PortfolioError(DISPLAY_NAME_LENGTH_RULE, 422)
+        if not is_safe_text(clean):
+            raise PortfolioError(DISPLAY_NAME_RULE, 422)
+        with self._write_tx() as session:
+            user = self._locked_user(session, user_id)
+            user.display_name = clean
+            return self._user_dict(user)
 
     # ---------------------------------------------------------------- profil fotoğrafı
     def set_avatar_image(self, user_id: int, data_uri: object) -> dict[str, Any]:
