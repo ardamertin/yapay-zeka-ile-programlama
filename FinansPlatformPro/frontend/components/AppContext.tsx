@@ -51,7 +51,7 @@ interface AppState {
   /** Görünüm yoğunluğu. Tema, yoğunluk ve para birimi profile özel `fc.prefs.<userId>` anahtarında saklanır. */
   density: Density;
   setDensity: (d: Density) => void;
-  /** Profil avatarı (Süper Kahraman/Masal/Dizi/Anime kategorili 24 seçenekten biri); kullanıcıya özel saklanır. */
+  /** Profil avatarı: galeri (`img:<kategori>:<slug>`) ya da çizim (`db:<stil>:<tohum>`) kimliği; kullanıcıya özel saklanır. */
   avatarId: string | null;
   setAvatar: (id: string | null) => void;
   /** Profil biyografisi; kullanıcıya özel saklanır. */

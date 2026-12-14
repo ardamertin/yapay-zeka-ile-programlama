@@ -2,13 +2,14 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Activity, BrainCircuit, CandlestickChart, ClipboardCheck, FlaskConical, LayoutGrid, PieChart, ShieldAlert, Siren, Trophy, Wallet } from "lucide-react";
+import { Activity, BrainCircuit, CandlestickChart, ClipboardCheck, FlaskConical, LayoutGrid, PieChart, Siren, Trophy, Wallet } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
 import { Sidebar } from "@/components/Sidebar";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { ProfileMenu } from "@/components/ProfileMenu";
+import { SiteFooter } from "@/components/SiteFooter";
 import { PROTECTED_MEDIA } from "@/components/UserAvatar";
 import { MarketTerminal } from "@/components/modules/MarketTerminal";
 import { HeatmapRadar } from "@/components/modules/HeatmapRadar";
@@ -46,7 +47,7 @@ export default function Home() {
 }
 
 function Dashboard() {
-  const { appName, config, backendOnline, selected, selectAsset } = useApp();
+  const { appName, backendOnline, selected, selectAsset } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -169,17 +170,7 @@ function Dashboard() {
         </main>
       </div>
 
-      <footer className="border-t border-line px-4 py-4 text-center text-[11px] leading-relaxed text-slate-500">
-        <p className="flex items-center justify-center gap-1.5">
-          <ShieldAlert className="size-3.5" />
-          {appName} üzerindeki içerikler yapay zekâ modelleri tarafından üretilir ve yatırım tavsiyesi değildir. İşlemler sanal bakiyeyle yapılır.
-        </p>
-        <p className="mt-1">
-          © {new Date().getFullYear()} {appName}
-          {config?.app_domain ? ` · ${config.app_domain}` : ""}
-          {config?.version ? ` · Sürüm ${config.version}` : ""}
-        </p>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
