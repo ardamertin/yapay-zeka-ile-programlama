@@ -51,6 +51,7 @@ class Settings:
     audit_high_value_try: Decimal = Decimal(os.getenv("AUDIT_HIGH_VALUE_TRY", "50000"))
     admin_token: str | None = os.getenv("ADMIN_TOKEN") or None  # tanımlıysa denetim kaydı uç noktası açılır
     password_hash_iterations: int = int(os.getenv("PASSWORD_HASH_ITERATIONS", "600000"))
+    password_hash_concurrency: int = int(os.getenv("PASSWORD_HASH_CONCURRENCY", "2"))  # aynı anda en fazla PBKDF2 hesabı
 
     # Google reCAPTCHA v2 — RECAPTCHA_SECRET_KEY boşsa doğrulama kapalıdır (geliştirme/test)
     recaptcha_secret_key: str | None = os.getenv("RECAPTCHA_SECRET_KEY") or None
@@ -64,6 +65,7 @@ class Settings:
     rate_limit_login: int = int(os.getenv("RATE_LIMIT_LOGIN", "10"))
     rate_limit_trade: int = int(os.getenv("RATE_LIMIT_TRADE", "30"))
     rate_limit_ai: int = int(os.getenv("RATE_LIMIT_AI", "40"))
+    rate_limit_password: int = int(os.getenv("RATE_LIMIT_PASSWORD", "5"))  # şifre değiştirme (her deneme PBKDF2)
 
     # Veritabanı bağlantı havuzu (yalnızca PostgreSQL)
     db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
