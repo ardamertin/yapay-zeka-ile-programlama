@@ -9,15 +9,15 @@ import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
 
-/** Günlük değişime göre Finviz tarzı renk skalası (−3% … +3%). */
+/**
+ * Günlük değişime göre Finviz tarzı renk skalası (−3% … +3%); tema zemininden yükseliş/düşüş rengine karışır.
+ * Karışım üst sınırı, kutucuktaki beyaz metnin iki temada da WCAG AA (≥ 4.5:1) kalmasını sağlar.
+ */
 function heatColor(change?: number): string {
-  if (change == null) return "#1E293B";
+  if (change == null) return "var(--t-line)";
   const t = Math.max(-1, Math.min(1, change / 3));
-  const base = [30, 41, 59];
-  const target = t >= 0 ? [16, 185, 129] : [239, 68, 68];
-  const k = Math.pow(Math.abs(t), 0.7);
-  const c = base.map((b, i) => Math.round(b + (target[i] - b) * k));
-  return `rgb(${c.join(",")})`;
+  const k = Math.round(12 + Math.pow(Math.abs(t), 0.7) * 46);
+  return `color-mix(in srgb, var(${t >= 0 ? "--t-up" : "--t-down"}) ${k}%, var(--t-bg))`;
 }
 
 export function HeatmapRadar({ onOpen }: { onOpen: () => void }) {
@@ -82,7 +82,7 @@ function Tile({ q, onClick }: { q: Quote; onClick: () => void }) {
       style={{ background: heatColor(q.change_pct) }}
     >
       <span className="font-mono text-sm font-bold text-white drop-shadow">{q.symbol.replace(".IS", "").replace("=X", "").replace("=F", "")}</span>
-      <span className="max-w-full truncate text-[10px] text-white/75">{q.name}</span>
+      <span className="max-w-full truncate text-[10px] text-white">{q.name}</span>
       <span className="mt-0.5 font-mono text-xs font-semibold text-white">{q.error ? "Veri yok" : pct(q.change_pct, 2, true)}</span>
     </button>
   );

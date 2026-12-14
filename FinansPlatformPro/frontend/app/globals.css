@@ -1,53 +1,144 @@
 @import "tailwindcss";
 
-@theme {
-  --color-night: #0b0e11;
-  --color-glass: #161a1e;
-  --color-line: #2b3139;
-  --color-electric: #f0b90b;
-  --color-emerald: #10b981;
-  --color-coral: #ef4444;
+/*
+ * Tema kaynakları: tüm renkler yalnızca aşağıdaki --t-* değişkenlerinde tanımlıdır.
+ * <html data-theme="altin|neon"> seçimi değiştirir; grafikler (lightweight-charts) aynı
+ * değişkenleri lib/theme.ts üzerinden okur. Değerler onaltılık (hex) kalmalıdır: JS ayrıştırır.
+ */
+:root,
+[data-theme="altin"] {
+  color-scheme: dark;
+  --t-bg: #0b0e11;
+  --t-card: #181a20;
+  --t-line: #2b3139;
+  --t-line-strong: #474d57;
+  --t-accent: #fcd535;
+  --t-accent-from: #fcd535;
+  --t-accent-to: #f0b90b;
+  --t-on-accent: #0b0e11;
+  --t-fg: #eaecef;
+  --t-fg-2: #b7bdc6;
+  --t-muted: #848e9c;
+  --t-up: #0ecb81;
+  --t-down: #f6465d;
+  --t-on-signal: #0b0e11;
+  --t-glow: #fcd535;
+  --t-glow-2: #0ecb81;
+  --t-shadow: #000000;
+  --t-chart-1: #f0b90b;
+  --t-chart-2: #eb40b5;
+  --t-chart-3: #6c9bf5;
+  --t-glow-soft: 4%;
+  --t-glow-strong: 70%;
+  --t-aura: 8%;
+  --t-aura-2: 5%;
+}
+
+[data-theme="neon"] {
+  --t-bg: #070814;
+  --t-card: #0f1024;
+  --t-line: #262850;
+  --t-line-strong: #3b3e78;
+  /* Düz vurgu metin olarak kullanıldığından AA için #8B5CF6 bir ton açılır; gradyan özgün tonları korur. */
+  --t-accent: #a78bfa;
+  --t-accent-from: #8b5cf6;
+  --t-accent-to: #38bdf8;
+  --t-on-accent: #070814;
+  --t-fg: #e4e6ff;
+  --t-fg-2: #c3c6ea;
+  --t-muted: #9aa0c8;
+  --t-up: #22d3a0;
+  --t-down: #fb4f7b;
+  --t-on-signal: #070814;
+  --t-glow: #8b5cf6;
+  --t-glow-2: #38bdf8;
+  --t-shadow: #000000;
+  --t-chart-1: #38bdf8;
+  --t-chart-2: #e879f9;
+  --t-chart-3: #a78bfa;
+  --t-glow-soft: 10%;
+  --t-glow-strong: 75%;
+  --t-aura: 16%;
+  --t-aura-2: 10%;
+}
+
+@theme inline {
+  --color-night: var(--t-bg);
+  --color-glass: var(--t-card);
+  --color-line: var(--t-line);
+  --color-electric: var(--t-accent);
+  --color-electric-2: var(--t-accent-to);
+  --color-on-accent: var(--t-on-accent);
+  --color-emerald: var(--t-up);
+  --color-coral: var(--t-down);
+  --color-on-signal: var(--t-on-signal);
+  --color-fg: var(--t-fg);
+  --color-muted: var(--t-muted);
+
+  /* Bileşenlerdeki nötr ve sinyal tonları temaya bağlanır. */
+  --color-slate-100: var(--t-fg);
+  --color-slate-200: var(--t-fg);
+  --color-slate-300: var(--t-fg-2);
+  --color-slate-400: var(--t-muted);
+  --color-slate-500: var(--t-muted);
+  --color-slate-600: var(--t-line-strong);
+  --color-emerald-300: var(--t-up);
+  --color-emerald-400: var(--t-up);
+  --color-red-300: var(--t-down);
+  --color-red-400: var(--t-down);
+
+  --shadow-card: 0 0 0 1px color-mix(in srgb, var(--t-glow) var(--t-glow-soft), transparent),
+    0 20px 40px -24px color-mix(in srgb, var(--t-shadow) 80%, transparent);
+  --shadow-glow: 0 0 20px -6px color-mix(in srgb, var(--t-glow) var(--t-glow-strong), transparent);
+  --shadow-glow-lg: 0 0 32px -4px color-mix(in srgb, var(--t-glow) 80%, transparent);
+  --shadow-glow-down: 0 0 24px -6px color-mix(in srgb, var(--t-down) 80%, transparent);
+  --shadow-pop: 0 20px 40px -20px color-mix(in srgb, var(--t-shadow) 90%, transparent);
+
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
 html,
 body {
-  background: var(--color-night);
-  color: #e2e8f0;
+  background: var(--t-bg);
+  color: var(--t-fg);
 }
 
 body {
   background-image:
-    radial-gradient(1200px 600px at 10% -10%, rgba(240, 185, 11, 0.08), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(16, 185, 129, 0.05), transparent 60%);
+    radial-gradient(1200px 600px at 10% -10%, color-mix(in srgb, var(--t-glow) var(--t-aura), transparent), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, var(--t-glow-2) var(--t-aura-2), transparent), transparent 60%);
   background-attachment: fixed;
+}
+
+@utility bg-accent-grad {
+  background-image: linear-gradient(135deg, var(--t-accent-from), var(--t-accent-to));
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-glass/80 backdrop-blur-xl shadow-[0_0_0_1px_rgba(240,185,11,0.04),0_20px_40px_-24px_rgba(0,0,0,0.8)];
+    @apply rounded-2xl border border-line bg-glass/80 backdrop-blur-xl shadow-card;
   }
   .card-title {
     @apply flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wider text-slate-300;
   }
   .input {
-    @apply w-full rounded-lg border border-line bg-night/70 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-electric focus:ring-2 focus:ring-electric/25;
+    @apply w-full rounded-lg border border-line bg-night/70 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-muted focus:border-electric focus:ring-2 focus:ring-electric/25;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-electric text-night hover:bg-amber-400 shadow-[0_0_20px_-6px_rgba(240,185,11,0.7)];
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-accent-grad text-on-accent hover:brightness-110 shadow-glow;
   }
   .btn-buy {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-emerald text-white hover:bg-emerald-400;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-emerald text-on-signal hover:brightness-110;
   }
   .btn-sell {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-coral text-white hover:bg-red-400;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-coral text-on-signal hover:brightness-110;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-night/40 text-slate-200 hover:border-electric/60 hover:text-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-night/40 text-slate-200 hover:border-electric/60 hover:text-fg;
   }
   .chip {
     @apply rounded-full border px-3 py-1 text-xs font-medium transition;
@@ -71,13 +162,13 @@ body {
   animation-play-state: paused;
 }
 
-@keyframes flash-up { from { background: rgba(16, 185, 129, 0.25); } to { background: transparent; } }
-@keyframes flash-down { from { background: rgba(239, 68, 68, 0.25); } to { background: transparent; } }
+@keyframes flash-up { from { background: color-mix(in srgb, var(--t-up) 25%, transparent); } to { background: transparent; } }
+@keyframes flash-down { from { background: color-mix(in srgb, var(--t-down) 25%, transparent); } to { background: transparent; } }
 .flash-up { animation: flash-up 1.2s ease-out; }
 .flash-down { animation: flash-down 1.2s ease-out; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 8px; }
+::-webkit-scrollbar-thumb { background: var(--t-line); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
@@ -90,4 +181,3 @@ svg.lucide {
   user-select: none;
   -webkit-user-drag: none;
 }
-

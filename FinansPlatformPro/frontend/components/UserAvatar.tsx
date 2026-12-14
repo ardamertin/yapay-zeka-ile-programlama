@@ -45,7 +45,7 @@ export function UserAvatar({ userId, hasImage, displayName, avatarId = null, cla
   const emoji = findAvatar(avatarId);
   return (
     <div
-      className={`no-drag grid shrink-0 place-items-center bg-gradient-to-br font-bold text-night ${className} ${textClass} ${emoji ? emoji.gradient : "from-electric to-amber-600"}`}
+      className={`no-drag grid shrink-0 place-items-center bg-gradient-to-br font-bold text-on-accent ${className} ${textClass} ${emoji ? emoji.gradient : "from-electric to-electric-2"}`}
       role={emoji ? "img" : undefined}
       aria-label={emoji ? emoji.label : undefined}
       aria-hidden={emoji ? undefined : true}

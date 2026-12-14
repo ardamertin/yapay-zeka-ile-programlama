@@ -59,7 +59,7 @@ function statusTone(status: OrderStatus): string {
       return "bg-coral/15 text-red-400";
     case "ONAY_BEKLIYOR":
     case "ISLENIYOR":
-      return "bg-electric/15 text-amber-300";
+      return "bg-electric/15 text-electric";
     default:
       return "bg-white/10 text-slate-300";
   }
@@ -144,7 +144,7 @@ function ConfirmDialog({
             {cancelLabel}
           </button>
           <button
-            className={`btn flex-1 ${danger ? "bg-coral text-white hover:bg-red-500" : "btn-buy"}`}
+            className={`btn flex-1 ${danger ? "bg-coral text-on-signal hover:brightness-110" : "btn-buy"}`}
             onClick={onConfirm}
           >
             {confirmLabel}
@@ -206,9 +206,9 @@ function StatusStrip({
       {stale && <StaleWarning className="mb-2.5" />}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-xl border border-electric/40 bg-electric/10 p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">İşlem Kipi</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-electric">İşlem Kipi</p>
           <p className="mt-1 text-lg font-bold tracking-wide text-white">{settings.trading_mode.toUpperCase()}</p>
-          <p className="mt-0.5 text-[11px] text-slate-400">Broker: {settings.broker}{settings.is_live ? "" : " (sanal)"}</p>
+          <p className="mt-0.5 text-[11px] text-slate-300">Broker: {settings.broker}{settings.is_live ? "" : " (sanal)"}</p>
         </div>
         <div className="rounded-xl border border-line bg-night/50 p-3">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Otomasyon Seviyesi</p>
@@ -302,7 +302,7 @@ function EmergencyStop({
         </div>
       ) : (
         <button
-          className="btn w-full bg-coral text-white shadow-[0_0_24px_-6px_rgba(239,68,68,0.8)] hover:bg-red-500 disabled:opacity-50"
+          className="btn w-full bg-coral text-on-signal shadow-glow-down hover:brightness-110 disabled:opacity-50"
           disabled={busy || !settings}
           onClick={() => toggle(true)}
         >

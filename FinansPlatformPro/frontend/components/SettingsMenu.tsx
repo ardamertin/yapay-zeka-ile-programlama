@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { Banknote, Euro, DollarSign, Menu, Monitor, Rows3, Settings, X } from "lucide-react";
+import { THEMES } from "@/lib/theme";
 import { useApp } from "./AppContext";
 
 const CURRENCIES = [
@@ -15,7 +16,6 @@ const DENSITIES = [
   { key: "normal" as const, label: "Normal", icon: Monitor },
   { key: "compact" as const, label: "Kompakt", icon: Rows3 },
 ];
-const DENSITY_KEY = "fc.density";
 
 export interface QuickNavItem {
   id: string;
@@ -25,28 +25,9 @@ export interface QuickNavItem {
 
 /** Sol üstteki hamburger menüsü: ayar paneli — görünüm yoğunluğu, para birimi ve hızlı sayfa geçişleri. */
 export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavItem[]; active: string; onNavigate: (id: string) => void }) {
-  const { displayCurrency, setDisplayCurrency } = useApp();
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, density, setDensity } = useApp();
   const [open, setOpen] = useState(false);
-  const [density, setDensity] = useState<"normal" | "compact">("normal");
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let stored: string | null = null;
-    try {
-      stored = localStorage.getItem(DENSITY_KEY);
-    } catch {}
-    const initial = stored === "compact" ? "compact" : "normal";
-    setDensity(initial);
-    document.documentElement.classList.toggle("compact", initial === "compact");
-  }, []);
-
-  function applyDensity(d: "normal" | "compact") {
-    setDensity(d);
-    document.documentElement.classList.toggle("compact", d === "compact");
-    try {
-      localStorage.setItem(DENSITY_KEY, d);
-    } catch {}
-  }
 
   useEffect(() => {
     if (!open) return;
@@ -77,10 +58,30 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
       </button>
 
       {open && (
-        <div className="absolute left-0 top-[calc(100%+8px)] z-[60] w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-glass/95 p-3 shadow-[0_20px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+        <div className="absolute left-0 top-[calc(100%+8px)] z-[60] w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-glass/95 p-3 shadow-pop backdrop-blur-xl">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <Settings className="size-3.5" /> Ayarlar
           </p>
+
+          <p className="mb-1.5 text-xs text-slate-400" id="tema-secimi">Tema</p>
+          <div className="mb-3 grid grid-cols-2 gap-1.5" role="radiogroup" aria-labelledby="tema-secimi">
+            {THEMES.map((t) => {
+              const on = theme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setTheme(t.id)}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition ${
+                    on ? "border-electric bg-electric/15 text-fg" : "border-line text-slate-400 hover:text-fg"
+                  }`}
+                >
+                  <span data-theme={t.id} className="bg-accent-grad size-3.5 rounded-full ring-1 ring-line" aria-hidden /> {t.label}
+                </button>
+              );
+            })}
+          </div>
 
           <p className="mb-1.5 text-xs text-slate-400">Görünüm Yoğunluğu</p>
           <div className="mb-3 grid grid-cols-2 gap-1.5">
@@ -90,7 +91,7 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
               return (
                 <button
                   key={d.key}
-                  onClick={() => applyDensity(d.key)}
+                  onClick={() => setDensity(d.key)}
                   className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition ${
                     on ? "border-electric bg-electric/15 text-white" : "border-line text-slate-400 hover:text-white"
                   }`}
@@ -143,7 +144,7 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
           </div>
 
           <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-            Para birimi ve görünüm tercihleri bu cihazda saklanır.
+            Tema, yoğunluk ve para birimi profilinize özel olarak bu cihazda saklanır.
           </p>
         </div>
       )}

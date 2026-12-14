@@ -17,6 +17,8 @@ import {
 } from "lightweight-charts";
 import type { AnomalyMarker, ChartData } from "@/lib/api";
 import { num, price } from "@/lib/format";
+import { useThemePalette } from "@/lib/hooks";
+import { rgba, type ChartPalette } from "@/lib/theme";
 
 export interface Overlays {
   ema9: boolean;
@@ -26,27 +28,21 @@ export interface Overlays {
   volume: boolean;
 }
 
-const COLORS = {
-  up: "#10B981",
-  down: "#EF4444",
-  ema9: "#F59E0B",
-  ema21: "#A855F7",
-  bb: "#3B82F6",
-  grid: "rgba(30,41,59,0.55)",
-  text: "#94A3B8",
-};
-
-export const chartTheme = {
-  layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: COLORS.text, fontFamily: "var(--font-inter), sans-serif", attributionLogo: false },
-  grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
-  rightPriceScale: { borderColor: "#1E293B" },
-  timeScale: { borderColor: "#1E293B" },
-  localization: {
-    locale: "tr-TR",
-    priceFormatter: (p: number) => price(p),
-    timeFormatter: (t: Time) => formatTime(t, true),
-  },
-};
+/** Tüm grafiklerin ortak görünümü; renkler etkin temanın paletinden gelir. */
+export function chartTheme(p: ChartPalette) {
+  return {
+    layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: p.muted, fontFamily: "var(--font-inter), sans-serif", attributionLogo: false },
+    grid: { vertLines: { color: rgba(p.line, 0.55) }, horzLines: { color: rgba(p.line, 0.55) } },
+    rightPriceScale: { borderColor: p.line },
+    timeScale: { borderColor: p.line },
+    crosshair: { vertLine: { color: p.muted, labelBackgroundColor: p.line }, horzLine: { color: p.muted, labelBackgroundColor: p.line } },
+    localization: {
+      locale: "tr-TR",
+      priceFormatter: (p: number) => price(p),
+      timeFormatter: (t: Time) => formatTime(t, true),
+    },
+  };
+}
 
 export function formatTime(t: Time, long = false): string {
   let d: Date;
@@ -67,6 +63,9 @@ const tickFormatter = (t: Time, type: number) => {
   return d.toLocaleString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 };
 
+/** Sunucu, yükselen günlerin hacim çubuklarını bu renkle işaretler (TradingView sözleşmesi). */
+const UP_VOLUME_COLOR = "#26a69a";
+
 interface Legend {
   time: string;
   open: number;
@@ -82,27 +81,30 @@ export function CandleChart({ data, markers, overlays }: { data: ChartData; mark
   const series = useRef<Record<string, ISeriesApi<"Line" | "Candlestick" | "Histogram">>>({});
   const markersApi = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null);
   const [legend, setLegend] = useState<Legend | null>(null);
+  const palette = useThemePalette();
 
   useEffect(() => {
-    if (!box.current) return;
+    if (!box.current || !palette) return;
+    const p = palette;
+    const theme = chartTheme(p);
     const chart = createChart(box.current, {
-      ...chartTheme,
+      ...theme,
       autoSize: true,
-      crosshair: { mode: CrosshairMode.Normal },
-      timeScale: { borderColor: "#1E293B", timeVisible: typeof data.candles[0]?.time === "number", tickMarkFormatter: tickFormatter },
-      rightPriceScale: { borderColor: "#1E293B", scaleMargins: { top: 0.08, bottom: 0.22 } },
+      crosshair: { ...theme.crosshair, mode: CrosshairMode.Normal },
+      timeScale: { borderColor: p.line, timeVisible: typeof data.candles[0]?.time === "number", tickMarkFormatter: tickFormatter },
+      rightPriceScale: { borderColor: p.line, scaleMargins: { top: 0.08, bottom: 0.22 } },
     });
     chartRef.current = chart;
 
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: COLORS.up, downColor: COLORS.down, borderUpColor: COLORS.up, borderDownColor: COLORS.down,
-      wickUpColor: COLORS.up, wickDownColor: COLORS.down, title: "",
+      upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down,
+      wickUpColor: p.up, wickDownColor: p.down, title: "",
     });
     candles.setData(data.candles.map((c) => ({ ...c, time: c.time as Time })));
 
     const volume = chart.addSeries(HistogramSeries, { priceScaleId: "hacim", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("hacim").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    volume.setData(data.volume.map((v) => ({ time: v.time as Time, value: v.value, color: v.color === "#26a69a" ? "rgba(16,185,129,0.35)" : "rgba(239,68,68,0.35)" })));
+    volume.setData(data.volume.map((v) => ({ time: v.time as Time, value: v.value, color: rgba(v.color === UP_VOLUME_COLOR ? p.up : p.down, 0.35) })));
 
     const line = (key: keyof ChartData["indicators"], color: string, width: 1 | 2, style = LineStyle.Solid) => {
       const s = chart.addSeries(LineSeries, { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -112,11 +114,11 @@ export function CandleChart({ data, markers, overlays }: { data: ChartData; mark
     series.current = {
       candles,
       volume,
-      ema9: line("ema9", COLORS.ema9, 2),
-      ema21: line("ema21", COLORS.ema21, 2),
-      bbUpper: line("bollinger_upper", COLORS.bb, 1, LineStyle.Dashed),
-      bbMiddle: line("bollinger_middle", "rgba(59,130,246,0.5)", 1, LineStyle.Dotted),
-      bbLower: line("bollinger_lower", COLORS.bb, 1, LineStyle.Dashed),
+      ema9: line("ema9", p.chart1, 2),
+      ema21: line("ema21", p.chart2, 2),
+      bbUpper: line("bollinger_upper", p.chart3, 1, LineStyle.Dashed),
+      bbMiddle: line("bollinger_middle", rgba(p.chart3, 0.5), 1, LineStyle.Dotted),
+      bbLower: line("bollinger_lower", p.chart3, 1, LineStyle.Dashed),
     };
     markersApi.current = createSeriesMarkers(candles, []);
     chart.timeScale().fitContent();
@@ -135,8 +137,9 @@ export function CandleChart({ data, markers, overlays }: { data: ChartData; mark
       chart.remove();
       chartRef.current = null;
       markersApi.current = null;
+      series.current = {};
     };
-  }, [data]);
+  }, [data, palette]);
 
   useEffect(() => {
     const s = series.current;
@@ -153,7 +156,7 @@ export function CandleChart({ data, markers, overlays }: { data: ChartData; mark
           .sort((a, b) => (String(a.time) < String(b.time) ? -1 : 1))
       : [];
     markersApi.current?.setMarkers(list);
-  }, [overlays, markers, data]);
+  }, [overlays, markers, data, palette]);
 
   const up = legend ? legend.close >= legend.open : true;
 

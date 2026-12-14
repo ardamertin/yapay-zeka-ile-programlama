@@ -101,8 +101,8 @@ function Dashboard() {
               aria-label="Ana sayfaya dön"
               {...PROTECTED_MEDIA}
             >
-              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-electric to-amber-600 shadow-[0_0_24px_-4px_rgba(240,185,11,0.8)]">
-                <Activity className="size-5 text-night" />
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-grad shadow-glow-lg">
+                <Activity className="size-5 text-on-accent" />
               </div>
               <div className="min-w-0">
                 <h1 className="truncate text-lg font-bold tracking-tight text-white">{appName}</h1>
@@ -148,10 +148,10 @@ function Dashboard() {
                   <Icon className={`size-4 shrink-0 ${on ? "text-electric" : "text-slate-500"}`} />
                   <span className="min-w-0">
                     <span className={`block truncate text-sm font-semibold ${on ? "text-white" : "text-slate-300"}`}>
-                      <span className="mr-1 text-slate-500">{i + 1}.</span>
+                      <span className={`mr-1 ${on ? "text-slate-300" : "text-slate-500"}`}>{i + 1}.</span>
                       {m.label}
                     </span>
-                    <span className="block truncate text-[11px] text-slate-500">{m.hint}</span>
+                    <span className={`block truncate text-[11px] ${on ? "text-slate-300" : "text-slate-500"}`}>{m.hint}</span>
                   </span>
                 </button>
               );

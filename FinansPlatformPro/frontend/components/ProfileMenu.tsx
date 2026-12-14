@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeftRight, LogOut, ShieldCheck, UserPen, X } from "lucide-react";
+import { ArrowLeftRight, Check, LogOut, Palette, ShieldCheck, UserPen, X } from "lucide-react";
 import { useApp } from "./AppContext";
+import { THEMES } from "@/lib/theme";
 import { ProfileEditor } from "./AccountCard";
 import { PROTECTED_MEDIA, UserAvatar } from "./UserAvatar";
 
@@ -16,7 +17,7 @@ const ITEMS: { id: ItemId; label: string; icon: typeof UserPen; danger?: boolean
 
 /** Üst çubuğun sağındaki yuvarlak avatar düğmesi ve profil menüsü (klavyeyle gezilebilir; Esc ve dışarı tıklama kapatır). */
 export function ProfileMenu() {
-  const { user, logout, avatarId } = useApp();
+  const { user, logout, avatarId, theme, setTheme } = useApp();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -101,7 +102,7 @@ export function ProfileMenu() {
           role="menu"
           aria-label="Profil"
           onKeyDown={onMenuKey}
-          className="absolute right-0 top-[calc(100%+10px)] z-[60] w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-glass/95 shadow-[0_24px_48px_-20px_rgba(0,0,0,0.95)] backdrop-blur-xl"
+          className="absolute right-0 top-[calc(100%+10px)] z-[60] w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-glass/95 shadow-pop backdrop-blur-xl"
         >
           <div className="flex items-center gap-3 border-b border-line bg-night/40 p-4" role="none">
             <UserAvatar userId={user.id} hasImage={user.has_avatar_image} displayName={user.display_name} avatarId={avatarId}
@@ -136,6 +137,29 @@ export function ProfileMenu() {
                 </button>
               );
             })}
+          </div>
+          <div className="border-t border-line p-1.5" role="group" aria-label="Tema">
+            <p className="flex items-center gap-1.5 px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400" role="none">
+              <Palette className="size-3.5" /> Tema
+            </p>
+            {THEMES.map((t, j) => (
+              <button
+                key={t.id}
+                ref={(el) => {
+                  itemRefs.current[ITEMS.length + j] = el;
+                }}
+                type="button"
+                role="menuitemradio"
+                aria-checked={theme === t.id}
+                tabIndex={-1}
+                onClick={() => setTheme(t.id)}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-slate-200 outline-none transition focus-visible:bg-white/10 hover:bg-white/5"
+              >
+                <span data-theme={t.id} className="bg-accent-grad size-4 shrink-0 rounded-full ring-1 ring-line" aria-hidden />
+                <span className="flex-1">{t.label}</span>
+                {theme === t.id && <Check className="size-4 text-electric" aria-hidden />}
+              </button>
+            ))}
           </div>
         </div>
       )}
