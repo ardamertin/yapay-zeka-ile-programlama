@@ -1,8 +1,10 @@
 "use client";
 
-import { Activity, BrainCircuit, CandlestickChart, Gauge, Loader2, Lock, Newspaper, ShieldCheck, Trophy } from "lucide-react";
+import { useState } from "react";
+import { Activity, ArrowLeft, BrainCircuit, CandlestickChart, Gauge, Loader2, Lock, Newspaper, ShieldCheck, Trophy } from "lucide-react";
 import { useApp } from "./AppContext";
 import { AuthForm } from "./AccountCard";
+import { useRecentAccounts, WhoIsLoggingIn } from "./AccountSwitcher";
 import { PROTECTED_MEDIA } from "./UserAvatar";
 import { money } from "@/lib/format";
 
@@ -40,8 +42,20 @@ export function AuthSplash() {
   );
 }
 
-/** Tam üyelik duvarı: giriş yapılmadan platformun hiçbir içeriği görüntülenmez. */
+/**
+ * Tam üyelik duvarı: giriş yapılmadan platformun hiçbir içeriği görüntülenmez. Bu cihazda daha önce giriş yapılmış
+ * hesap varsa önce "Kim giriş yapıyor?" ekranı açılır; "Hesap ekle" giriş/kayıt formuna geçer.
+ */
 export function AuthGate() {
+  const [accounts, forget] = useRecentAccounts();
+  const [view, setView] = useState<"secim" | "form">(accounts.length ? "secim" : "form");
+  if (view === "secim" && accounts.length) {
+    return <WhoIsLoggingIn accounts={accounts} onForget={forget} onAddAccount={() => setView("form")} />;
+  }
+  return <AuthFormPage onBack={accounts.length ? () => setView("secim") : undefined} />;
+}
+
+function AuthFormPage({ onBack }: { onBack?: () => void }) {
   const { appName, backendOnline, config } = useApp();
   const initial = config?.initial_balances ?? { TRY: 100_000, USD: 10_000 };
   return (
@@ -104,6 +118,11 @@ export function AuthGate() {
               <p className="text-[11px] text-slate-400">Yapay Zekâ Destekli Finans Terminali</p>
             </div>
           </div>
+          {onBack && (
+            <button type="button" className="btn-ghost mb-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={onBack}>
+              <ArrowLeft className="size-4" /> Kayıtlı hesaplar
+            </button>
+          )}
           <div className="card p-6 sm:p-7">
             <div className="mb-5">
               <h2 className="flex items-center gap-2 text-xl font-bold text-white">

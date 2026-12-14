@@ -6,13 +6,13 @@ import { Banknote, Euro, DollarSign, Menu, Monitor, Rows3, Settings, X } from "l
 import { THEMES } from "@/lib/theme";
 import { useApp } from "./AppContext";
 
-const CURRENCIES = [
+export const CURRENCY_OPTIONS = [
   { key: "TRY" as const, label: "Türk Lirası", symbol: "₺", icon: Banknote },
   { key: "USD" as const, label: "Amerikan Doları", symbol: "$", icon: DollarSign },
   { key: "EUR" as const, label: "Euro", symbol: "€", icon: Euro },
 ];
 
-const DENSITIES = [
+export const DENSITY_OPTIONS = [
   { key: "normal" as const, label: "Normal", icon: Monitor },
   { key: "compact" as const, label: "Kompakt", icon: Rows3 },
 ];
@@ -85,7 +85,7 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
 
           <p className="mb-1.5 text-xs text-slate-400">Görünüm Yoğunluğu</p>
           <div className="mb-3 grid grid-cols-2 gap-1.5">
-            {DENSITIES.map((d) => {
+            {DENSITY_OPTIONS.map((d) => {
               const Icon = d.icon;
               const on = density === d.key;
               return (
@@ -104,7 +104,7 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
 
           <p className="mb-1.5 text-xs text-slate-400">Görünüm Para Birimi</p>
           <div className="mb-3 grid grid-cols-3 gap-1.5">
-            {CURRENCIES.map((c) => {
+            {CURRENCY_OPTIONS.map((c) => {
               const Icon = c.icon;
               const on = displayCurrency === c.key;
               return (

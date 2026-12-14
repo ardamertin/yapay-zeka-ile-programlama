@@ -33,6 +33,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// Tarayıcı çubuğu rengi (theme-color) burada verilmez: Next her gezinmede kendi etiketini yeniden yazıp tema rengini ezer.
+// Tek etiketi ilk boyama betiği oluşturur, AppContext tema değişince günceller (lib/theme.ts → applyThemeColor).
 export const viewport: Viewport = { colorScheme: "dark" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

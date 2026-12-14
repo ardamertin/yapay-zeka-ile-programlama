@@ -132,6 +132,8 @@ USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,24}$")
 USERNAME_RULE = "Kullanıcı adı 3–24 karakter olmalı ve yalnızca harf (a–z), rakam, alt çizgi (_) veya tire (-) içermelidir."
 UNSAFE_TEXT = re.compile(r"[<>\"'`\\]|[\x00-\x1f\x7f]")
 DISPLAY_NAME_RULE = "Görünen ad HTML/JS karakterleri (<, >, \", ', `, \\) veya kontrol karakterleri içeremez."
+DISPLAY_NAME_MAX_LENGTH = 100
+DISPLAY_NAME_LENGTH_RULE = f"Görünen ad 1–{DISPLAY_NAME_MAX_LENGTH} karakter olmalıdır."
 
 
 def is_valid_username(username: str | None) -> bool:

@@ -8,7 +8,10 @@ import {
 import { clearCache, readCache, writeCache } from "@/lib/cache";
 import { primeMemberAvatar } from "@/lib/memberAvatars";
 import type { DisplayCurrency } from "@/lib/currency";
-import { applyPrefsToRoot, DEFAULT_PREFS, parsePrefs, prefsKey, TOKEN_KEY, USER_KEY, type Density, type Prefs, type ThemeId } from "@/lib/theme";
+import { readRecentAccounts, upsertRecentAccount, writeRecentAccounts } from "@/lib/recentAccounts";
+import {
+  applyPrefsToRoot, applyThemeColor, DEFAULT_PREFS, parsePrefs, prefsKey, TOKEN_KEY, USER_KEY, type Density, type Prefs, type ThemeId,
+} from "@/lib/theme";
 
 type ToastKind = "success" | "error" | "info";
 interface Toast {
@@ -325,6 +328,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearTimeout(retryTimer);
     };
   }, []);
+
+  // Tarayıcı çubuğu rengi (viewport themeColor) etkin temayı izler.
+  useEffect(() => {
+    applyThemeColor(document, prefs.theme);
+  }, [prefs.theme]);
+
+  // "Kim giriş yapıyor?" listesi: yalnızca kimlik, kullanıcı adı, görünen ad ve avatar kimliği yazılır (şifre/belirteç asla).
+  // Avatar kimliği doğrudan bu hesabın kaydından okunur; hesap geçişi sırasında önceki hesabın avatarı karışmaz.
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const avatar_id = localStorage.getItem(AVATAR_PREFIX + user.id);
+      const entry = { id: user.id, username: user.username, display_name: user.display_name, avatar_id };
+      writeRecentAccounts(localStorage, upsertRecentAccount(readRecentAccounts(localStorage), entry));
+    } catch {}
+  }, [user?.id, user?.username, user?.display_name, avatarId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Üyelik duvarı 401 döndürürse (belirtecin süresi dolmuş) oturum kapatılır ve giriş ekranına dönülür.
   useEffect(() => {
