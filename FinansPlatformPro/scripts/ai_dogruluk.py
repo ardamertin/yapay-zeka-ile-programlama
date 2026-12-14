@@ -15,6 +15,7 @@ Kullanım (proje kökünden):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -139,6 +140,58 @@ def accuracy_table(per_asset: dict[str, pd.DataFrame], n_boot: int = 2000) -> di
                 row[f"edge_{base}_verdict"] = ci_verdict(eci, 0.0, "daha iyi", "daha kötü") if eci else "veri yetersiz"
         out[p] = row
     return out
+
+
+def naive_on_same_days(per_asset: dict[str, pd.DataFrame], predictor: str) -> float | None:
+    """'Hep yukarı' saf tahmininin, tahmincinin tahmin verdiği günlerdeki isabeti (adil karşılaştırma)."""
+    samples = []
+    for df in per_asset.values():
+        r = df[df["ret1"] != 0]
+        if predictor == "forecast":
+            r = r[r["drift"].notna() & (r["drift"] != 0)]
+        elif predictor == "explain":
+            r = r[r["decision"].isin(["AL", "SAT"])]
+        samples.append((r["ret1"] > 0).to_numpy(float))
+    pooled = np.concatenate(samples) if samples else np.array([])
+    return float(pooled.mean()) if len(pooled) else None
+
+
+def summary_json(per_asset: dict[str, pd.DataFrame], skipped: list[tuple[str, str]], report_date: str,
+                 step: int = 1, unfinished: list[str] | None = None, n_boot: int = 2000) -> dict:
+    """Makine okunur özet (anahtarlar İngilizce, metinler Türkçe); markdown raporuyla aynı hesaplardan üretilir."""
+    table = accuracy_table(per_asset, n_boot)
+    dates = [d for df in per_asset.values() if len(df) for d in (df["date"].min(), df["date"].max())]
+
+    def pct(x):
+        return None if x is None else round(float(x) * 100, 2)
+
+    models = {}
+    for p in PREDICTORS:
+        row = table[p]
+        ci = row["ci"]
+        entry = {"label": PREDICTORS[p], "observations": row["n"], "accuracy_pct": pct(row["accuracy"]),
+                 "ci_low": pct(ci[1]) if ci else None, "ci_high": pct(ci[2]) if ci else None, "verdict": row["verdict"]}
+        if p in ("forecast", "explain"):
+            entry["naive_accuracy_pct"] = pct(naive_on_same_days(per_asset, p))
+            edge = row.get("edge_hep_yukari")
+            entry["edge_vs_naive_pct_points"] = pct(edge[0]) if edge else None
+            entry["edge_vs_naive_ci"] = [pct(edge[1]), pct(edge[2])] if edge else None
+            entry["edge_vs_naive_verdict"] = row.get("edge_hep_yukari_verdict")
+        models[p] = entry
+    return {
+        "kind": "ai_dogruluk",
+        "generated_at": report_date,
+        "data_period": {"start": _iso(min(dates)) if dates else None, "end": _iso(max(dates)) if dates else None},
+        "step_days": step,
+        "naive_baseline": "Saf: hep yukarı",
+        "models": models,
+        "skipped": [{"symbol": sym, "reason": why} for sym, why in skipped],
+        "unfinished": list(unfinished or []),
+    }
+
+
+def _iso(value) -> str:
+    return value.date().isoformat() if hasattr(value, "date") else str(value)[:10]
 
 
 def decision_returns(per_asset: dict[str, pd.DataFrame], n_boot: int = 2000) -> dict[tuple[str, str], dict]:
@@ -331,6 +384,9 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"ai_dogruluk_{today}.md"
     path.write_text(render_markdown(per_asset, groups, skipped, today, args.step, unfinished), encoding="utf-8")
+    json_path = args.out / f"ai_dogruluk_{today}.json"
+    json_path.write_text(json.dumps(summary_json(per_asset, skipped, today, args.step, unfinished), ensure_ascii=False,
+                                    indent=2), encoding="utf-8")
     overall = accuracy_table(per_asset)
     for p, label in PREDICTORS.items():
         r = overall[p]
@@ -339,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Atlananlar: " + ", ".join(f"{s} ({r})" for s, r in skipped))
     if unfinished:
         print(f"SÜRE AŞIMI: kısmi sonuç; kalınan yer: {', '.join(unfinished)}")
-    print(f"\nRapor: {path}")
+    print(f"\nRapor: {path}\nÖzet (JSON): {json_path}")
     return 0
 
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BrainCircuit, CandlestickChart, Gauge, Search, ShoppingCart, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { useApp } from "../AppContext";
 import { Card, DecisionBadge, Disclaimer, Empty, ErrorNote, Loading, Skeleton, SkeletonLines, Stat } from "../ui";
+import { ModelKarnesiNote } from "../ModelKarnesiNote";
 import { CandleChart, type Overlays } from "../charts/CandleChart";
 import { RiskConeChart } from "../charts/RiskConeChart";
 import { NewsSentimentCard } from "../NewsSentimentCard";
@@ -268,9 +269,9 @@ function XaiPanel({ symbol }: { symbol: string }) {
     return () => clearTimeout(t);
   }, [pending, reload, data]);
   return (
-    <Card title="XAI Karar Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />}>
+    <Card title="Deneysel Model Sinyali — Etken Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />}>
       {loading ? (
-        <SkeletonLines lines={5} label="Yapay zekâ kararı hesaplanıyor…" />
+        <SkeletonLines lines={5} label="Model sinyali hesaplanıyor…" />
       ) : error ? (
         <ErrorNote text={error} onRetry={reload} />
       ) : data ? (
@@ -319,6 +320,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
             ))}
           </ul>
           <p className="mt-3 text-xs leading-relaxed text-slate-300">{data.summary}</p>
+          <ModelKarnesiNote className="mt-2" />
           <Disclaimer text={data.disclaimer} />
         </>
       ) : null}
@@ -362,7 +364,7 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
         <>
           <p className="mb-2 flex items-center gap-1.5 text-xs text-slate-400">
             <Sparkles className="size-3.5 text-electric" />
-            {num(data.simulations, 0)} senaryo · {data.horizon_days} günlük ufuk · Beklenen eğilim:{" "}
+            {num(data.simulations, 0)} senaryo · {data.horizon_days} günlük ufuk · Modelin eğilimi (deneysel):{" "}
             <b className={data.expected_return_pct >= 0 ? "text-emerald-400" : "text-red-400"}>{data.trend_label}</b>
           </p>
           {history.length > 0 ? <RiskConeChart history={history} forecast={data} /> : <Empty text="Geçmiş fiyat verisi bekleniyor…" />}
@@ -379,11 +381,12 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
           </div>
           {data.risk.var_95_amount != null && (
             <p className="mt-2 rounded-lg border border-coral/25 bg-coral/10 px-3 py-2 text-xs text-red-300">
-              {money(data.risk.investment, data.currency)} tutarındaki bir yatırım için %95 güvenle olası en yüksek kayıp:{" "}
+              {money(data.risk.investment, data.currency)} tutarındaki bir yatırım için modele göre %95 Riske Maruz Değer (VaR; doğruluğu henüz ölçülmedi):{" "}
               <b>{money(data.risk.var_95_amount, data.currency)}</b>
             </p>
           )}
           <p className="mt-3 text-xs leading-relaxed text-slate-300">{data.summary}</p>
+          <ModelKarnesiNote className="mt-2" />
           <Disclaimer text={data.disclaimer} />
         </>
       ) : null}

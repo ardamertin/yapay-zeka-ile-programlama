@@ -1,0 +1,68 @@
+{
+  "generated_at": "2026-12-14",
+  "data_period": {
+    "start": "2024-12-12",
+    "end": "2026-12-14"
+  },
+  "direction_models": [
+    {
+      "name": "forecast",
+      "label": "Fiyat yönü modeli (Monte Carlo sürüklenmesi)",
+      "observations": 14839,
+      "accuracy_pct": 49.94,
+      "ci_low": 48.52,
+      "ci_high": 51.38,
+      "naive_accuracy_pct": 50.35,
+      "verdict": "Yazı-turadan (%50) ayırt edilemez; saf tahminden ayırt edilemez"
+    },
+    {
+      "name": "explain",
+      "label": "AL/SAT sinyal modeli (TUT günleri hariç)",
+      "observations": 5123,
+      "accuracy_pct": 51.38,
+      "ci_low": 48.58,
+      "ci_high": 53.78,
+      "naive_accuracy_pct": 49.58,
+      "verdict": "Yazı-turadan (%50) ayırt edilemez; saf tahminden ayırt edilemez"
+    }
+  ],
+  "strategies": [
+    {
+      "name": "ema_bollinger",
+      "label": "EMA9/EMA21 kesişimi + Bollinger",
+      "median_diff_pct_points": -19.24,
+      "ci_low": -57.83,
+      "ci_high": 16.48,
+      "verdict": "Al-tut'tan ayırt edilemez"
+    },
+    {
+      "name": "rsi_reversion",
+      "label": "RSI dönüş stratejisi",
+      "median_diff_pct_points": 3.72,
+      "ci_low": -63.03,
+      "ci_high": 31.65,
+      "verdict": "Al-tut'tan ayırt edilemez"
+    },
+    {
+      "name": "sma200_trend",
+      "label": "200 günlük ortalama trendi",
+      "median_diff_pct_points": -19.78,
+      "ci_low": -59.81,
+      "ci_high": 8.13,
+      "verdict": "Al-tut'tan ayırt edilemez"
+    }
+  ],
+  "var_levels": [],
+  "notes": [
+    "Örneklem küçüktür: 28 varlık ve yaklaşık 2 yıllık tek bir dönem ölçüldü (yön tahmininde 14.839 gözlem). Güven aralıkları bu yüzden geniştir.",
+    "Verisi alınamayan varlıklar ölçüme katılmadı: WBA.",
+    "Yön tahmini, her gün yalnızca o güne kadarki veriyle (walk-forward) üretilip ertesi günün gerçek yönüyle karşılaştırıldı. Saf tahmin, aynı günlerde 'fiyat hep yükselir' demektir.",
+    "Strateji sonuçları, strateji getirisinden aynı dönemdeki al-tut getirisinin çıkarılmasıyla bulunan farkın varlıklar arasındaki medyanıdır (yüzde puan); komisyon ve kayma dahildir, nakit faiz getirisi dahil değildir.",
+    "Güven aralıkları varlıklar ve zaman blokları yeniden örneklenerek (bootstrap, %95, sabit tohum) hesaplandı; aralık referansı (%50 ya da 0) içeriyorsa sonuç 'ayırt edilemez' sayıldı.",
+    "Çoklu karşılaştırma: bu karnede 5 ayrı model ve strateji sınandı. Çok sayıda test yapıldığında tek tük 'anlamlı' görünen sonuçlar şansla da çıkabilir; bağımsız bir dönemde doğrulanmadan bulgu sayılmamalıdır.",
+    "Fiyatlar temettüye göre düzeltilmemiştir: al-tut getirisi temettüleri içermez. Bu, karşılaştırmayı stratejiler lehine çarpıtabilir.",
+    "Haber duygusu etkeni geçmişe dönük ölçülemediği için AL/SAT sinyal modeli haber etkeni olmadan ölçüldü.",
+    "Risk (VaR) doğruluğu henüz ölçülmedi; ayrı bir çalışmada ölçülüp bu karneye eklenecek.",
+    "Geçmiş veride ölçülen isabet geleceği garanti etmez. Bu karne yatırım tavsiyesi değildir."
+  ]
+}

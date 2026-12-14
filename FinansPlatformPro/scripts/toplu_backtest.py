@@ -13,6 +13,7 @@ Kullanım (proje kökünden):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import statistics
 import sys
@@ -81,6 +82,9 @@ class RunResult:
     # Bootstrap için günlük getiriler (değerlendirme dönemi, maliyetler dahil); karşılaştırmaya katılmaz.
     strategy_daily: tuple[float, ...] = field(default=(), compare=False, repr=False)
     buy_hold_daily: tuple[float, ...] = field(default=(), compare=False, repr=False)
+    # Değerlendirme döneminin ilk ve son günü (ISO tarih); makine okunur özet için.
+    eval_start_date: str = field(default="", compare=False)
+    eval_end_date: str = field(default="", compare=False)
 
     @property
     def diff_pct(self) -> float:
@@ -148,7 +152,13 @@ def evaluate(symbol: str, group: str, strategy: str, window: str, scenario: str,
         win_rate_pct=float(m["win_rate_pct"]),
         strategy_daily=tuple(strat_daily.tolist()),
         buy_hold_daily=tuple(bh_daily.tolist()),
+        eval_start_date=_iso(df.index[start]),
+        eval_end_date=_iso(df.index[-1]),
     )
+
+
+def _iso(value) -> str:
+    return value.date().isoformat() if hasattr(value, "date") else str(value)
 
 
 def summarize(results: list[RunResult], n_boot: int = 2000) -> dict:
@@ -201,6 +211,46 @@ def aggregate(results: list[RunResult], n_boot: int = 2000) -> dict[str, dict]:
         "donem": {(s, w, sc): summarize(pick(results, strategy=s, window=w, scenario=sc), n_boot)
                   for s in strategies for w in ("yil1", "yil2") for sc in scenarios},
     }
+
+
+def summary_json(results: list[RunResult], skipped: list[tuple[str, str]], report_date: str,
+                 unfinished: list[str] | None = None, n_boot: int = 2000) -> dict:
+    """Makine okunur özet (anahtarlar İngilizce, metinler Türkçe); markdown raporuyla aynı hesaplardan üretilir."""
+    agg = aggregate(results, n_boot)
+    full = [r for r in results if r.window == "tam" and r.eval_start_date]
+
+    def stats(st: dict) -> dict:
+        ci = st.get("ci")
+        return {
+            "assets": st.get("n", 0),
+            "median_diff_pct_points": _round(st.get("median_diff")),
+            "ci_low": _round(ci[1]) if ci else None,
+            "ci_high": _round(ci[2]) if ci else None,
+            "beat_buy_hold_pct": _round(st.get("beat_pct")),
+            "sign_test_p": _round(st.get("sign_p"), 4),
+            "verdict": verdict(st),
+        }
+
+    strategies = sorted({r.strategy for r in results})
+    return {
+        "kind": "toplu_backtest",
+        "generated_at": report_date,
+        "data_period": {"start": min((r.eval_start_date for r in full), default=None),
+                        "end": max((r.eval_end_date for r in full), default=None)},
+        "comparison": "strateji − hizalı al-tut toplam getiri farkı (yüzde puan), son 2 yıl",
+        "strategies": {
+            s: {sc: {"overall": stats(agg["genel"][(s, sc)]), "excluding_extra_us": stats(agg["ek_haric"][(s, sc)])}
+                for sc in SCENARIOS if (s, sc) in agg["genel"]}
+            for s in strategies
+        },
+        "cash_yield_assumptions_pct": dict(CASH_YIELD_ASSUMPTIONS),
+        "skipped": [{"symbol": sym, "reason": why} for sym, why in skipped],
+        "unfinished": list(unfinished or []),
+    }
+
+
+def _round(x: float | None, digits: int = 2) -> float | None:
+    return None if x is None else round(float(x), digits)
 
 
 def verdict(stats: dict) -> str:
@@ -438,10 +488,13 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"toplu_backtest_{today}.md"
     path.write_text(render_markdown(results, skipped, today, unfinished), encoding="utf-8")
+    json_path = args.out / f"toplu_backtest_{today}.json"
+    json_path.write_text(json.dumps(summary_json(results, skipped, today, unfinished), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
     print(console_summary(results, skipped))
     if unfinished:
         print(f"SÜRE AŞIMI: kısmi sonuç; işlenmeyen: {', '.join(unfinished)}")
-    print(f"\nRapor: {path}")
+    print(f"\nRapor: {path}\nÖzet (JSON): {json_path}")
     return 0
 
 

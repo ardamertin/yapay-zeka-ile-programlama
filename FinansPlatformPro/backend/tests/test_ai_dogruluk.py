@@ -203,3 +203,26 @@ def test_render_markdown_bolumleri():
         assert heading in md
     assert "her 5 günde bir" in md and "Haber duygusu etkeni ölçülmedi" in md
     assert "yatırım tavsiyesi değildir" in md
+
+
+def test_summary_json_saf_tahmin_ayni_gunlerde_ve_yuzde_olarak():
+    import json
+
+    rng = np.random.default_rng(5)
+    n = 200
+    ret1 = rng.normal(0, 0.01, n)
+    decision = np.where(np.arange(n) % 3 == 0, "TUT", np.where(rng.random(n) > 0.5, "AL", "SAT"))
+    df = records(rng.normal(0, 1, n), decision, ret1, prev=np.r_[0.001, ret1[:-1]])
+    df["date"] = pd.date_range("2025-01-01", periods=n, freq="B")
+    out = ad.summary_json({"X": df}, [], "2026-12-14", n_boot=200)
+    json.dumps(out, ensure_ascii=False)
+    m = out["models"]
+    assert set(m) == set(ad.PREDICTORS)
+    table = ad.accuracy_table({"X": df}, n_boot=200)
+    assert m["forecast"]["accuracy_pct"] == round(table["forecast"]["accuracy"] * 100, 2)
+    assert m["forecast"]["observations"] == table["forecast"]["n"]
+    # Karar modeli TUT günlerini atlar; saf tahmin aynı günler üzerinden hesaplanır
+    sub = df[(df["ret1"] != 0) & df["decision"].isin(["AL", "SAT"])]
+    assert m["explain"]["naive_accuracy_pct"] == round(float((sub["ret1"] > 0).mean()) * 100, 2)
+    assert "naive_accuracy_pct" not in m["hep_yukari"]
+    assert out["data_period"] == {"start": "2025-01-01", "end": df["date"].max().date().isoformat()}

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Activity, BrainCircuit, CandlestickChart, FlaskConical, LayoutGrid, PieChart, ShieldAlert, Siren, Trophy, Wallet } from "lucide-react";
+import { Activity, BrainCircuit, CandlestickChart, ClipboardCheck, FlaskConical, LayoutGrid, PieChart, ShieldAlert, Siren, Trophy, Wallet } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { AuthGate, AuthSplash } from "@/components/AuthGate";
 import { MarketTicker } from "@/components/MarketTicker";
@@ -15,13 +15,16 @@ import { Optimizer } from "@/components/modules/Optimizer";
 import { League } from "@/components/modules/League";
 import { TradingCenter } from "@/components/modules/TradingCenter";
 import { BacktestPanel } from "@/components/modules/BacktestPanel";
+import { ModelKarnesi } from "@/components/modules/ModelKarnesi";
+import { OPEN_MODULE_EVENT } from "@/lib/navigation";
 
 const MODULES = [
   { id: "terminal", label: "Canlı Piyasa", hint: "TradingView Terminal", icon: CandlestickChart },
-  { id: "radar", label: "Isı Haritası", hint: "AI Fırsat Radarı", icon: LayoutGrid },
+  { id: "radar", label: "Isı Haritası", hint: "Deneysel Sinyal Radarı", icon: LayoutGrid },
   { id: "trade", label: "Alım-Satım", hint: "Çift Kasa Portföyü", icon: Wallet },
   { id: "trading-center", label: "İşlem Merkezi", hint: "Otomasyon · Acil Durdur · Onaylar", icon: Siren },
   { id: "backtest", label: "Strateji Testi", hint: "Geriye Dönük Test", icon: FlaskConical },
+  { id: "model-karnesi", label: "Model Karnesi", hint: "Ölçülmüş İsabet", icon: ClipboardCheck },
   { id: "optimizer", label: "Markowitz", hint: "Akıllı Portföy", icon: PieChart },
   { id: "league", label: "Yatırımcı Ligi", hint: "Portföy Kopyalama", icon: Trophy },
 ] as const;
@@ -59,6 +62,19 @@ function Dashboard() {
     const sym = searchParams.get("symbol");
     if (sym && sym !== selected.symbol) selectAsset({ symbol: sym, name: sym });
   }, [searchParams, selectAsset, selected.symbol]);
+
+  // Başka bir modül (ör. "Model Karnesi" bağlantısı) bir terminal modülünü açmak isteyebilir.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (MODULE_IDS.includes(id)) {
+        setActive(id as ModuleId);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+    window.addEventListener(OPEN_MODULE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_MODULE_EVENT, onOpen);
+  }, []);
 
   // Aktif modül ya da seçili varlık değiştiğinde adres çubuğu güncellenir (geçmişe yeni girdi eklemeden).
   useEffect(() => {
@@ -141,6 +157,7 @@ function Dashboard() {
           {active === "trade" && <TradingDesk />}
           {active === "trading-center" && <TradingCenter />}
           {active === "backtest" && <BacktestPanel />}
+          {active === "model-karnesi" && <ModelKarnesi />}
           {active === "optimizer" && <Optimizer />}
           {active === "league" && <League />}
         </main>

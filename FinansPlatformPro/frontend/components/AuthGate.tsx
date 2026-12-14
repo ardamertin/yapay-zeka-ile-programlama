@@ -7,7 +7,7 @@ import { money } from "@/lib/format";
 
 const FEATURES = [
   { icon: CandlestickChart, title: "Canlı Piyasa Terminali", text: "BIST, ABD, emtia, döviz ve kripto için TradingView grafikleri." },
-  { icon: BrainCircuit, title: "Açıklanabilir Yapay Zekâ", text: "AL / SAT / TUT kararlarının etken etken kırılımı." },
+  { icon: BrainCircuit, title: "Açıklanabilir Yapay Zekâ", text: "Deneysel AL / SAT / TUT sinyallerinin etken etken kırılımı; geçmiş isabeti Model Karnesi'nde." },
   { icon: Gauge, title: "Monte Carlo Risk Konisi", text: "1.000 senaryoluk simülasyonla %95 VaR analizi." },
   { icon: Newspaper, title: "Haber & Duygu Analizi", text: "Güncel haberlerden Türkçe/İngilizce duygu skoru." },
   { icon: Trophy, title: "Yatırımcı Ligi", text: "Sanal bakiyeyle yarışın, liderin portföyünü kopyalayın." },
@@ -68,7 +68,7 @@ export function AuthGate() {
             Piyasaları yapay zekâyla <span className="bg-gradient-to-r from-electric to-amber-500 bg-clip-text text-transparent">okuyun</span>.
           </h1>
           <p className="mt-4 text-base leading-relaxed text-slate-400">
-            Canlı veriler, açıklanabilir yapay zekâ kararları ve risk analizi tek terminalde. {money(initial.TRY, "TRY", 0)} ve{" "}
+            Canlı veriler, açıklanabilir deneysel model sinyalleri ve risk analizi tek terminalde. {money(initial.TRY, "TRY", 0)} ve{" "}
             {money(initial.USD, "USD", 0)} sanal bakiyeyle risk almadan deneyin.
           </p>
           <ul className="mt-8 grid gap-4 sm:grid-cols-2">

@@ -46,6 +46,8 @@ class Settings:
     # Ortam: ENV=production → Swagger/ReDoc kapalı, sağlık yanıtı sade
     environment: str = (os.getenv("ENV") or os.getenv("ENVIRONMENT") or "development").strip().lower()
     max_body_bytes: int = int(os.getenv("MAX_BODY_BYTES", str(64 * 1024)))
+    # Model Karnesi (ölçüm sonuçları) dosyası; scripts/model_karnesi_olustur.py üretir
+    model_scorecard_path: str = os.getenv("MODEL_SCORECARD_PATH", str(BASE_DIR / "data" / "model_karnesi.json"))
     audit_high_value_try: Decimal = Decimal(os.getenv("AUDIT_HIGH_VALUE_TRY", "50000"))
     admin_token: str | None = os.getenv("ADMIN_TOKEN") or None  # tanımlıysa denetim kaydı uç noktası açılır
     password_hash_iterations: int = int(os.getenv("PASSWORD_HASH_ITERATIONS", "600000"))
