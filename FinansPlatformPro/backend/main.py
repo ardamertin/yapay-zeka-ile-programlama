@@ -33,6 +33,7 @@ from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
 from backend.services.backtest import BacktestParams, run_backtest
 from backend.services.market_data import MarketDataError
+from backend.services.avatar_image import MAX_DATA_URI_CHARS
 from backend.services.brokers import create_broker, validate_trading_config
 from backend.services.order_service import OrderService
 from backend.services.portfolio_db import AUTOMATION_LEVELS, ORDER_STATUSES, PASSWORD_REQUIRED, PortfolioError, PortfolioService
@@ -100,6 +101,19 @@ def require_session(request: Request, user_id: int = Path(...)) -> int:
     return user_id
 
 
+OWNER_ONLY = "Bu işlemi yalnızca hesap sahibi yapabilir."
+
+
+def require_owner(request: Request, user_id: int = Path(...)) -> int:
+    """Geçerli oturum zorunlu (yoksa 401); oturum başka bir hesaba aitse 403."""
+    owner = decode_token(_bearer(request))
+    if owner is None:
+        raise PortfolioError(SESSION_INVALID, 401)
+    if owner != user_id:
+        raise PortfolioError(OWNER_ONLY, 403)
+    return user_id
+
+
 def authorize_user(request: Request, user_id: int = Path(...),
                    svc: PortfolioService = Depends(get_portfolio_service)) -> int:
     """Alım-satım, döviz takası ve kopyalama: oturum sahibi + güçlü şifreli hesap zorunludur.
@@ -137,6 +151,9 @@ RATE_RULES = [
     rule("giris", "POST", r"^/api/v1/auth/login/?$", settings.rate_limit_login),
     rule("islem", "POST", USER_PATH + r"/(buy|sell|fx-swap|copy|ai-order|automation|kill-switch|orders(/\d+/(approve|cancel))?)/?$",
          settings.rate_limit_trade),
+    # Profil fotoğrafı yazma/silme "işlem" kotasını paylaşır; okuma (lig listesi) ayrı ve daha geniş kotadadır.
+    rule("islem", "PUT,DELETE", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade),
+    rule("avatar_okuma", "GET", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade * 4),
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
     rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
     rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
@@ -174,7 +191,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_origin_regex=settings.cors_origin_regex,
     allow_credentials=False,  # oturum çerez değil Authorization başlığıyla taşınır
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "WWW-Authenticate"],
     max_age=600,
@@ -312,6 +329,11 @@ class SetPasswordRequest(BaseModel):
     @classmethod
     def password_strong(cls, value: Any) -> str:
         return _password_or_error(value, None, "Yeni şifre girilmelidir.")
+
+
+class AvatarImageRequest(BaseModel):
+    # Gövde zaten en fazla 64 KB; alan sınırı ayrıca doğrulayıcıda da uygulanır.
+    image: str = Field(max_length=MAX_DATA_URI_CHARS)
 
 
 class TradeRequest(BaseModel):
@@ -704,6 +726,27 @@ def set_password(body: SetPasswordRequest, request: Request, user_id: int = Depe
     user = svc.set_password(user_id, body.password, body.current_password, ip=client_ip(request))
     return {"message": "Şifreniz kaydedildi. Bundan sonra girişte bu şifre istenecek.", "user": user,
             "token": create_token(user_id)}
+
+
+@app.put("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])
+def put_avatar_image(body: AvatarImageRequest, user_id: int = Depends(require_owner),
+                     svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Yalnızca oturum sahibi kendi profil fotoğrafını yükler; görsel sunucuda doğrulanıp yeniden kodlanır."""
+    user = svc.set_avatar_image(user_id, body.image)
+    return {"message": "Profil fotoğrafınız kaydedildi.", "user": user}
+
+
+@app.delete("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])
+def delete_avatar_image(user_id: int = Depends(require_owner),
+                        svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    user = svc.clear_avatar_image(user_id)
+    return {"message": "Profil fotoğrafınız kaldırıldı.", "user": user}
+
+
+@app.get("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])
+def get_avatar_image(user_id: int, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Lig ve profil görünümleri için tek kullanıcının fotoğrafı (üyelik duvarı arkasında; liste yanıtlarını şişirmez)."""
+    return {"user_id": user_id, "image": svc.get_avatar_image(user_id)}
 
 
 @app.get("/api/v1/users", tags=["Portföy"])

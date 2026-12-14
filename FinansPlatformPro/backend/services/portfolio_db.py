@@ -18,6 +18,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, rela
 from sqlalchemy.pool import StaticPool
 
 from backend.core.config import normalize_database_url, settings
+from backend.services.avatar_image import AvatarImageError, sanitize_avatar_image
 from backend.core.security import (
     DISPLAY_NAME_RULE, USERNAME_RULE, hash_ip, hash_password, is_safe_text, is_valid_username, password_problem,
     verify_password,
@@ -101,6 +102,8 @@ class User(Base):
     # Otomasyon seviyesi: "oneri" | "onayli" | "otomatik" (NULL → "oneri"); hesap bazlı acil durdurma
     automation_level: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
     kill_switch: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    # Profil fotoğrafı: sunucuda yeniden kodlanmış 256x256 WebP data URI'si (en fazla ~40 KB) veya NULL
+    avatar_image: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     holdings: Mapped[list["Holding"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -217,7 +220,8 @@ _DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan 
 # Sonradan eklenen sütunlar: eski veritabanlarına başlangıçta otomatik eklenir (geriye dönük uyumluluk)
 # Yeni tablolar (order_audit, system_flags) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
 _ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)",
-                            "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN"}}
+                            "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN",
+                            "avatar_image": "TEXT"}}
 
 
 def engine_options(url: str) -> dict[str, Any]:
@@ -320,9 +324,11 @@ class PortfolioService:
         return "try_balance" if currency == "TRY" else "usd_balance"
 
     @staticmethod
-    def _user_dict(user: User) -> dict[str, Any]:
+    def _user_dict(user: User, include_image: bool = False) -> dict[str, Any]:
+        """Liste yanıtlarında yalnızca `has_avatar_image` döner; görselin kendisi yalnızca hesap sahibinin
+        kendi profil yanıtlarına (`include_image=True`) veya ayrı görsel ucuna eklenir."""
         has_password = user.credential_kind == "password" and bool(user.pin_hash)
-        return {
+        data = {
             "id": user.id,
             "username": user.username,
             "display_name": user.display_name,
@@ -330,7 +336,11 @@ class PortfolioService:
             "has_password": has_password,
             "password_upgrade_required": not has_password,  # eski PIN'li / kimlik bilgisiz hesaplar
             "created_at": user.created_at.isoformat() if user.created_at else None,
+            "has_avatar_image": bool(user.avatar_image),
         }
+        if include_image:
+            data["avatar_image"] = user.avatar_image
+        return data
 
     # ---------------------------------------------------------------- kullanıcılar
     def create_user(self, username: str, display_name: str | None = None, password: str | None = None) -> dict[str, Any]:
@@ -408,7 +418,7 @@ class PortfolioService:
                 raise PortfolioError(INVALID_CREDENTIALS, 401)
             with self._login_lock:
                 self._failed_logins.pop(username, None)
-            return self._user_dict(user)
+            return self._user_dict(user, include_image=True)
 
     def set_password(self, user_id: int, password: str, current_password: str | None = None,
                      ip: str | None = None) -> dict[str, Any]:
@@ -438,7 +448,7 @@ class PortfolioService:
                     raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
             user.pin_hash = new_hash
             user.credential_kind = "password"
-            return self._user_dict(user)
+            return self._user_dict(user, include_image=True)
 
     def credential_status(self, user_id: int) -> str | None:
         """None: kullanıcı yok, "password": güçlü şifreli hesap, "legacy": eski PIN'li veya kimlik bilgisiz hesap."""
@@ -447,6 +457,31 @@ class PortfolioService:
             if user is None:
                 return None
             return "password" if user.credential_kind == "password" and user.pin_hash else "legacy"
+
+    # ---------------------------------------------------------------- profil fotoğrafı
+    def set_avatar_image(self, user_id: int, data_uri: object) -> dict[str, Any]:
+        """Görseli doğrulayıp yeniden kodlar ve kaydeder; ham yükleme hiçbir zaman saklanmaz."""
+        try:
+            clean = sanitize_avatar_image(data_uri)
+        except AvatarImageError as exc:
+            raise PortfolioError(exc.message, 422) from None
+        with self._write_tx() as session:
+            user = self._locked_user(session, user_id)
+            user.avatar_image = clean
+            return self._user_dict(user, include_image=True)
+
+    def clear_avatar_image(self, user_id: int) -> dict[str, Any]:
+        with self._write_tx() as session:
+            user = self._locked_user(session, user_id)
+            user.avatar_image = None
+            return self._user_dict(user, include_image=True)
+
+    def get_avatar_image(self, user_id: int) -> str | None:
+        with self.SessionLocal() as session:
+            image = session.execute(select(User.avatar_image).where(User.id == user_id)).one_or_none()
+            if image is None:
+                raise PortfolioError("Kullanıcı bulunamadı.", 404)
+            return image[0]
 
     def list_users(self) -> list[dict[str, Any]]:
         with self.SessionLocal() as session:
@@ -644,6 +679,7 @@ class PortfolioService:
                     "user_id": u.id, "username": u.username, "display_name": u.display_name,
                     "equity_try": v["totals"]["equity_try"], "return_pct": v["totals"]["return_pct"],
                     "holding_count": len(v["holdings"]),
+                    "has_avatar_image": bool(u.avatar_image),
                 })
         rows.sort(key=lambda r: (-r["return_pct"], r["user_id"]))
         for i, r in enumerate(rows[:limit], start=1):
