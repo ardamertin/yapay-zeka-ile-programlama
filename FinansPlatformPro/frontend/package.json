@@ -10,6 +10,13 @@
     "test": "node --test lib/"
   },
   "dependencies": {
+    "@dicebear/adventurer": "^9.4.3",
+    "@dicebear/core": "^9.4.3",
+    "@dicebear/lorelei": "^9.4.3",
+    "@dicebear/micah": "^9.4.3",
+    "@dicebear/notionists": "^9.4.3",
+    "@dicebear/open-peeps": "^9.4.3",
+    "@dicebear/thumbs": "^9.4.3",
     "lightweight-charts": "^5.3.0",
     "lucide-react": "^1.84.0",
     "next": "15.5.29",

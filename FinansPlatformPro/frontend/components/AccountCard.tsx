@@ -1,12 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Eye, EyeOff, KeyRound, LogIn, LogOut, Palette, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
+import { Check, Dices, Eye, EyeOff, KeyRound, LogIn, LogOut, Palette, ScrollText, ShieldAlert, ShieldCheck, UserPlus, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { Recaptcha, RECAPTCHA_SITE_KEY } from "./Recaptcha";
 import { api, errorMessage, type AuthResponse } from "@/lib/api";
 import { money } from "@/lib/format";
-import { AVATAR_CATEGORIES, AVATARS, findAvatar, type AvatarCategory } from "@/lib/avatars";
+import {
+  AVATAR_CATEGORIES, AVATARS, encodeGeneratedAvatar, findAvatar, GENERATED_STYLES, generatedStyleInfo, MAX_SEED_LENGTH,
+  normalizeSeed, parseGeneratedAvatar, randomSeed, type AvatarCategory, type GeneratedStyle,
+} from "@/lib/avatars";
+import { useGeneratedAvatar } from "@/lib/dicebear";
 
 // ------------------------------------------------------------------ şifre politikası (sunucudaki kuralların aynası)
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
@@ -264,15 +268,26 @@ export function AccountCard() {
   const { user, logout, avatarId } = useApp();
   if (!user) return null;
   const avatar = findAvatar(avatarId);
+  const generated = parseGeneratedAvatar(avatarId);
   return (
     <section className="card p-4">
       <div className="flex items-center gap-3">
-        <div
-          className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-bold text-night ${avatar ? avatar.gradient : "from-electric to-amber-600"}`}
-          title={avatar?.label}
-        >
-          {avatar ? <span className="text-lg">{avatar.emoji}</span> : user.display_name.slice(0, 2).toLocaleUpperCase("tr-TR")}
-        </div>
+        {generated ? (
+          <GeneratedAvatarImg
+            style={generated.style}
+            seed={generated.seed}
+            alt={`${generatedStyleInfo(generated.style).label} avatar`}
+            title={`${generatedStyleInfo(generated.style).label} · ${generated.seed}`}
+            className="size-10 shrink-0 rounded-xl"
+          />
+        ) : (
+          <div
+            className={`grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-sm font-bold text-night ${avatar ? avatar.gradient : "from-electric to-amber-600"}`}
+            title={avatar?.label}
+          >
+            {avatar ? <span className="text-lg">{avatar.emoji}</span> : user.display_name.slice(0, 2).toLocaleUpperCase("tr-TR")}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate font-semibold text-white">
             {user.display_name}
@@ -293,7 +308,7 @@ export function AccountCard() {
 function AvatarSettings() {
   const { avatarId, setAvatar } = useApp();
   const [opened, setOpen] = useState(false);
-  const [tab, setTab] = useState<AvatarCategory>("marvel");
+  const [tab, setTab] = useState<AvatarCategory | "cizim">(parseGeneratedAvatar(avatarId) ? "cizim" : "marvel");
 
   if (!opened) {
     return (
@@ -308,17 +323,22 @@ function AvatarSettings() {
 
   return (
     <div className="mt-3 space-y-2 rounded-lg border border-line bg-night/50 p-3">
-      <div className="grid grid-cols-4 gap-1 rounded-lg border border-line bg-night/60 p-1 text-xs font-semibold">
-        {AVATAR_CATEGORIES.map((c) => (
+      <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-night/60 p-1 text-xs font-semibold" role="tablist">
+        {[...AVATAR_CATEGORIES, { key: "cizim" as const, label: "Çizim" }].map((c) => (
           <button
             key={c.key}
+            role="tab"
+            aria-selected={tab === c.key}
             onClick={() => setTab(c.key)}
-            className={`rounded-md py-1.5 transition ${tab === c.key ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
+            className={`flex-1 whitespace-nowrap rounded-md px-2 py-1.5 transition ${tab === c.key ? "bg-electric text-night" : "text-slate-400 hover:text-white"}`}
           >
             {c.label}
           </button>
         ))}
       </div>
+      {tab === "cizim" ? (
+        <GeneratedAvatarEditor />
+      ) : (
       <div className="grid grid-cols-6 gap-1.5">
         {AVATARS.filter((a) => a.category === tab).map((a) => (
           <button
@@ -333,12 +353,125 @@ function AvatarSettings() {
           </button>
         ))}
       </div>
+      )}
+      <AvatarLicenses />
       <div className="flex justify-end">
         <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setOpen(false)}>
           Kapat
         </button>
       </div>
     </div>
+  );
+}
+
+/** Tarayıcıda üretilen SVG avatar; stil parçası yüklenene dek aynı boyutta yer tutucu gösterilir. */
+function GeneratedAvatarImg({ style, seed, alt, title, className }: {
+  style: GeneratedStyle; seed: string; alt: string; title?: string; className: string;
+}) {
+  const uri = useGeneratedAvatar(style, seed);
+  if (!uri) return <div className={`${className} animate-pulse bg-night/60`} title={title} aria-label={alt || undefined} />;
+  // eslint-disable-next-line @next/next/no-img-element -- tarayıcıda üretilen SVG (data URI); optimizasyon gerekmez
+  return <img src={uri} alt={alt} title={title} className={`${className} bg-night/60`} />;
+}
+
+/** Tarayıcıda üretilen çizim avatar: stil + tohum seçilir, önizlenir ve yalnızca "db:<stil>:<tohum>" metni kaydedilir. */
+function GeneratedAvatarEditor() {
+  const { avatarId, setAvatar } = useApp();
+  const saved = parseGeneratedAvatar(avatarId);
+  const [style, setStyle] = useState<GeneratedStyle>(saved?.style ?? "lorelei");
+  const [seed, setSeed] = useState(() => saved?.seed ?? randomSeed());
+  const clean = normalizeSeed(seed);
+  const encoded = encodeGeneratedAvatar(style, seed);
+  const isSaved = encoded !== null && encoded === avatarId;
+  const info = generatedStyleInfo(style);
+
+  return (
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Avatar stili">
+        {GENERATED_STYLES.map((s) => (
+          <button
+            key={s.key}
+            role="radio"
+            aria-checked={style === s.key}
+            onClick={() => setStyle(s.key)}
+            title={s.label}
+            className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[10px] transition ${
+              style === s.key ? "border-electric bg-electric/10 text-white" : "border-line text-slate-400 hover:text-white"
+            }`}
+          >
+            <GeneratedAvatarImg style={s.key} seed={clean || "?"} alt="" className="size-10 rounded-lg" />
+            <span className="w-full truncate text-center">{s.label}</span>
+          </button>
+        ))}
+      </div>
+      <label className="block text-[11px] font-medium text-slate-400">
+        Tohum (bir kelime ya da isim yazın; aynı tohum hep aynı avatarı üretir)
+        <div className="mt-1 flex gap-1.5">
+          <input
+            className="input min-w-0 flex-1 py-1.5 text-xs"
+            value={seed}
+            maxLength={MAX_SEED_LENGTH}
+            onChange={(e) => setSeed(e.target.value)}
+            placeholder="ör. Cesur Kartal"
+          />
+          <button type="button" className="btn-ghost shrink-0 px-2 py-1.5" onClick={() => setSeed(randomSeed())}
+            title="Rastgele tohum" aria-label="Rastgele tohum">
+            <Dices className="size-4" />
+          </button>
+        </div>
+      </label>
+      <div className="flex items-center gap-3 rounded-lg border border-line bg-night/60 p-2">
+        {clean ? (
+          <GeneratedAvatarImg style={style} seed={clean} alt="Avatar önizlemesi" className="size-16 shrink-0 rounded-xl" />
+        ) : (
+          <div className="grid size-16 shrink-0 place-items-center rounded-xl border border-dashed border-line text-[10px] text-slate-500">
+            Tohum yok
+          </div>
+        )}
+        <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-400">
+          <p className="truncate font-semibold text-white">{info.label}</p>
+          <p className="truncate">Tasarım: {info.designer} · {info.license}</p>
+          <button
+            type="button"
+            className="btn-primary mt-1.5 flex items-center gap-1.5 px-3 py-1 text-xs disabled:opacity-60"
+            disabled={!encoded || isSaved}
+            onClick={() => encoded && setAvatar(encoded)}
+          >
+            <Check className="size-3.5" /> {isSaved ? "Kaydedildi" : "Kaydet"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Çizim avatar stillerinin lisansları ve CC BY 4.0 için zorunlu atıflar. */
+function AvatarLicenses() {
+  return (
+    <details className="rounded-lg border border-line bg-night/40 px-2.5 py-1.5 text-[11px] text-slate-400">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-slate-300">
+        <ScrollText className="size-3.5" /> Lisanslar ve atıflar
+      </summary>
+      <ul className="mt-2 space-y-1.5 leading-relaxed">
+        {GENERATED_STYLES.map((s) => (
+          <li key={s.key}>
+            <span className="text-slate-200">{s.label}</span>: &ldquo;
+            <a className="underline hover:text-white" href={s.sourceUrl} target="_blank" rel="noopener noreferrer">{s.source}</a>
+            &rdquo;, tasarım {s.designer},{" "}
+            <a className="underline hover:text-white" href={s.licenseUrl} target="_blank" rel="noopener noreferrer">{s.license}</a>
+            {s.attributionRequired
+              ? ". Atıf zorunludur; avatarlar bu tasarımdan DiceBear ile değiştirilerek (renk ve parça varyasyonları) üretilir."
+              : " (kamu malı; atıf zorunlu değildir, teşekkür amacıyla anılmıştır)."}
+          </li>
+        ))}
+        <li>
+          Avatar üretim kütüphanesi:{" "}
+          <a className="underline hover:text-white" href="https://www.dicebear.com" target="_blank" rel="noopener noreferrer">DiceBear</a>{" "}
+          (kod MIT lisanslı, © Florian Körner). Avatarlar tarayıcınızda üretilir; hiçbir görsel sunucuya gönderilmez.
+        </li>
+        <li>Diğer 24 avatar, emoji ve renk geçişlerinden oluşur; telifli karakter görseli içermez.</li>
+      </ul>
+    </details>
   );
 }
 
