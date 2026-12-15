@@ -6,6 +6,7 @@ import { useApp } from "./AppContext";
 import { GENERATED_STYLES } from "@/lib/avatars";
 import { GALLERY_CATEGORIES, GALLERY_SOURCES_URL } from "@/lib/avatarCatalog";
 import { UPLOAD_NOTE } from "@/lib/avatarImage";
+import { TRADINGVIEW_ATTRIBUTION } from "@/lib/signalText";
 
 interface GallerySource {
   id: string;
@@ -71,6 +72,14 @@ export function SiteFooter() {
                     </ul>
                   </div>
                 ))}
+            </section>
+            <section>
+              <h3 className="mb-1 font-semibold text-slate-300">Grafik kütüphanesi</h3>
+              <p>
+                Fiyat grafikleri {TRADINGVIEW_ATTRIBUTION.text} ile çizilir —{" "}
+                <a className={linkClass} href={TRADINGVIEW_ATTRIBUTION.url} target="_blank" rel="noopener noreferrer">{TRADINGVIEW_ATTRIBUTION.site}</a>
+                {" "}(Apache 2.0 lisansı).
+              </p>
             </section>
             <section>
               <h3 className="mb-1 font-semibold text-slate-300">Çizim avatarları (DiceBear)</h3>
