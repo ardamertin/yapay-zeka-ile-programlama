@@ -8,6 +8,7 @@ import hmac
 import logging
 import re
 import secrets
+import threading
 import time
 from typing import Any
 
@@ -19,12 +20,21 @@ logger = logging.getLogger(__name__)
 # böylece eski (daha düşük iterasyonlu) PIN özetleri de doğrulanabilir.
 PASSWORD_ITERATIONS = settings.password_hash_iterations
 
+# Aynı anda en fazla bu kadar PBKDF2 hesabı çalışır; fazlası sırada bekler. Paralel şifre denemeleri CPU'yu
+# tüketip diğer istekleri durduramaz.
+_HASH_SLOTS = threading.BoundedSemaphore(max(1, settings.password_hash_concurrency))
+
+
+def _pbkdf2(password: str, salt: bytes, rounds: int) -> bytes:
+    with _HASH_SLOTS:
+        return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+
 
 # --------------------------------------------------------------------------- şifre özeti
 def hash_password(password: str, iterations: int | None = None) -> str:
     rounds = iterations or PASSWORD_ITERATIONS
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+    digest = _pbkdf2(password, salt, rounds)
     return f"pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}"
 
 
@@ -33,7 +43,7 @@ def verify_password(password: str, stored: str) -> bool:
         algorithm, iterations, salt_hex, digest_hex = stored.split("$")
         if algorithm != "pbkdf2_sha256":
             return False
-        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations))
+        digest = _pbkdf2(password, bytes.fromhex(salt_hex), int(iterations))
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(digest.hex(), digest_hex)
@@ -104,23 +114,41 @@ def _sign(payload: str, key: str) -> str:
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
 
 
-def create_token(user_id: int, ttl_hours: int | None = None, key: str | None = None, now: float | None = None) -> str:
+def create_token(user_id: int, ttl_hours: int | None = None, key: str | None = None, now: float | None = None,
+                 version: int = 0) -> str:
+    """Biçim: `kullanıcı.sürüm.bitiş.imza`. Sürüm, kullanıcının şifre değişince artan belirteç sürümüdür."""
     expires = int((now or time.time()) + 3600 * (ttl_hours or settings.token_ttl_hours))
-    payload = f"{user_id}.{expires}"
+    payload = f"{user_id}.{version}.{expires}"
     return f"{payload}.{_sign(payload, key or settings.secret_key)}"
 
 
-def decode_token(token: str | None, key: str | None = None, now: float | None = None) -> int | None:
-    """İmzası ve süresi geçerliyse belirtecin sahibi kullanıcı kimliğini döndürür."""
+def decode_token_claims(token: str | None, key: str | None = None, now: float | None = None) -> tuple[int, int] | None:
+    """İmzası ve süresi geçerliyse (kullanıcı kimliği, belirteç sürümü) döndürür. Sürüm alanı olmayan eski biçim
+    (`kullanıcı.bitiş.imza`) sürüm 0 sayılır; böylece yayına alındığında açık oturumlar kapanmaz."""
     if not token:
         return None
     try:
-        uid, expires, signature = token.split(".")
-        if not hmac.compare_digest(signature, _sign(f"{uid}.{expires}", key or settings.secret_key)):
+        parts = token.split(".")
+        if len(parts) == 4:
+            uid, version, expires, signature = parts
+            payload = f"{uid}.{version}.{expires}"
+        elif len(parts) == 3:
+            uid, expires, signature = parts
+            version, payload = "0", f"{uid}.{expires}"
+        else:
             return None
-        return int(uid) if int(expires) > (now or time.time()) else None
+        if not hmac.compare_digest(signature, _sign(payload, key or settings.secret_key)):
+            return None
+        return (int(uid), int(version)) if int(expires) > (now or time.time()) else None
     except ValueError:
         return None
+
+
+def decode_token(token: str | None, key: str | None = None, now: float | None = None) -> int | None:
+    """Yalnızca imza ve süre denetimi. Şifre değişikliğiyle geçersizleşen belirteçleri ayıklamak için
+    sürüm de karşılaştırılmalıdır (bkz. main.token_owner)."""
+    claims = decode_token_claims(token, key, now)
+    return claims[0] if claims else None
 
 
 def verify_token(token: str | None, user_id: int, key: str | None = None, now: float | None = None) -> bool:

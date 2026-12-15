@@ -175,7 +175,8 @@ class AuthGateMiddleware:
                 if raw[:7].lower() == "bearer ":
                     token = raw[7:].strip()
                 break
-        if not self.verify(token):
+        # verify veritabanına gidebilir (belirteç sürümü): olay döngüsü bloklanmasın diye iş parçacığında çalışır
+        if not token or not await anyio.to_thread.run_sync(self.verify, token):
             await _send_json(send, 401, {"detail": AUTH_REQUIRED_MESSAGE}, [(b"www-authenticate", b"Bearer")])
             return
         await self.app(scope, receive, send)

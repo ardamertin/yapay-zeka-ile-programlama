@@ -26,8 +26,8 @@ from backend.core.rate_limit import (
     rule,
 )
 from backend.core.security import (
-    DISPLAY_NAME_RULE, PASSWORD_MAX_LENGTH, USERNAME_RULE, create_token, decode_token, is_safe_text, is_valid_username,
-    password_problem, recaptcha_enabled, verify_recaptcha, verify_token,
+    DISPLAY_NAME_RULE, PASSWORD_MAX_LENGTH, USERNAME_RULE, create_token, decode_token_claims, is_safe_text, is_valid_username,
+    password_problem, recaptcha_enabled, verify_recaptcha,
 )
 from backend.services import ai_engine, market_data, sentiment_engine
 from backend.services.ai_engine import AIEngineError
@@ -95,9 +95,25 @@ SESSION_INVALID = "Oturumunuzun süresi doldu veya geçersiz. Lütfen yeniden gi
 PASSWORD_SETUP_REQUIRED = "Güvenlik gereği işlem yapabilmek için önce hesabınıza güçlü bir şifre belirlemelisiniz."
 
 
+def token_owner(token: str | None) -> int | None:
+    """İmzası, süresi ve sürümü geçerli belirtecin sahibi. Şifre değişince belirteç sürümü artar; eski belirteçler
+    burada reddedilir. Veritabanında olmayan kullanıcılar için yalnızca imza ve süre denetlenir (sürüm 0)."""
+    claims = decode_token_claims(token)
+    if claims is None:
+        return None
+    uid, version = claims
+    svc = getattr(app.state, "portfolio", None)
+    current = svc.token_version(uid) if svc is not None else 0
+    return uid if version == (current if current is not None else 0) else None
+
+
+def issue_token(svc: PortfolioService, user_id: int) -> str:
+    return create_token(user_id, version=svc.token_version(user_id) or 0)
+
+
 def require_session(request: Request, user_id: int = Path(...)) -> int:
     """Geçerli oturum belirteci (giriş veya kayıt sonrası verilen) zorunludur."""
-    if not verify_token(_bearer(request), user_id):
+    if token_owner(_bearer(request)) != user_id:
         raise PortfolioError(SESSION_INVALID, 401)
     return user_id
 
@@ -107,7 +123,7 @@ OWNER_ONLY = "Bu işlemi yalnızca hesap sahibi yapabilir."
 
 def require_owner(request: Request, user_id: int = Path(...)) -> int:
     """Geçerli oturum zorunlu (yoksa 401); oturum başka bir hesaba aitse 403."""
-    owner = decode_token(_bearer(request))
+    owner = token_owner(_bearer(request))
     if owner is None:
         raise PortfolioError(SESSION_INVALID, 401)
     if owner != user_id:
@@ -155,6 +171,8 @@ RATE_RULES = [
     # Profil fotoğrafı yazma/silme "işlem" kotasını paylaşır; okuma (lig listesi) ayrı ve daha geniş kotadadır.
     rule("islem", "PUT,DELETE", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade),
     rule("islem", "PATCH", USER_PATH + r"/profile/?$", settings.rate_limit_trade),
+    # Şifre değiştirme her denemede PBKDF2 hesaplar: ayrı ve sıkı kova (hesap kilidi de ayrıca uygulanır)
+    rule("sifre", "POST", USER_PATH + r"/password/?$", settings.rate_limit_password),
     rule("avatar_okuma", "GET", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade * 4),
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
     rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
@@ -184,7 +202,7 @@ PUBLIC_ENDPOINTS = [
 # sıkıştırma → uygulama. CORS en dışta olduğundan 401/413/429 yanıtları da tarayıcıda okunabilir.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
-app.add_middleware(AuthGateMiddleware, verify=lambda token: decode_token(token) is not None, public=PUBLIC_ENDPOINTS)
+app.add_middleware(AuthGateMiddleware, verify=lambda token: token_owner(token) is not None, public=PUBLIC_ENDPOINTS)
 app.add_middleware(RateLimitMiddleware, rules=RATE_RULES, limiter=rate_limiter, enabled=settings.rate_limit_enabled,
                    on_reject=_log_rate_limit)
 app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_domain not in ("", "localhost"))
@@ -712,7 +730,7 @@ def create_user(body: CreateUserRequest, request: Request,
     _require_human(body.recaptcha_token, body.username, ip, svc, "Kayıt")
     user = svc.create_user(body.username, body.display_name, body.password)
     message = "Hesabınız oluşturuldu. Sanal cüzdanınıza başlangıç bakiyesi tanımlandı. Hesabınız güçlü şifreyle korunuyor."
-    return {"message": message, "user": user, "token": create_token(user["id"])}
+    return {"message": message, "user": user, "token": issue_token(svc, user["id"])}
 
 
 @app.post("/api/v1/auth/login", tags=["Portföy"])
@@ -723,7 +741,7 @@ def login(body: LoginRequest, request: Request, svc: PortfolioService = Depends(
     message = f"Hoş geldiniz, {user['display_name']}!"
     if user["password_upgrade_required"]:
         message += " Güvenlik gereği işlem yapabilmek için hesabınıza güçlü bir şifre belirleyin."
-    return {"message": message, "user": user, "token": create_token(user["id"]),
+    return {"message": message, "user": user, "token": issue_token(svc, user["id"]),
             "password_upgrade_required": user["password_upgrade_required"]}
 
 
@@ -731,8 +749,8 @@ def login(body: LoginRequest, request: Request, svc: PortfolioService = Depends(
 def set_password(body: SetPasswordRequest, request: Request, user_id: int = Depends(require_session),
                  svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     user = svc.set_password(user_id, body.password, body.current_password, ip=client_ip(request))
-    return {"message": "Şifreniz kaydedildi. Bundan sonra girişte bu şifre istenecek.", "user": user,
-            "token": create_token(user_id)}
+    return {"message": "Şifreniz kaydedildi. Diğer cihazlardaki oturumlar kapatıldı; bundan sonra girişte bu şifre istenecek.",
+            "user": user, "token": issue_token(svc, user_id)}
 
 
 @app.patch("/api/v1/users/{user_id}/profile", tags=["Portföy"])

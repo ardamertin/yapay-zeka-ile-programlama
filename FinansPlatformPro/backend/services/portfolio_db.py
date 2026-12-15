@@ -104,6 +104,8 @@ class User(Base):
     kill_switch: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # Profil fotoğrafı: sunucuda yeniden kodlanmış 256x256 WebP data URI'si (en fazla ~40 KB) veya NULL
     avatar_image: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    # Oturum belirteci sürümü (NULL → 0): şifre değişince artar, eski sürümlü belirteçler geçersizleşir
+    token_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     holdings: Mapped[list["Holding"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -221,7 +223,12 @@ _DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan 
 # Yeni tablolar (order_audit, system_flags) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
 _ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)",
                             "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN",
-                            "avatar_image": "TEXT"}}
+                            "avatar_image": "TEXT", "token_version": "INTEGER"}}
+
+# Belirteç sürümü önbelleği (sn): her istekte veritabanına gidilmez. Şifre bu süreçte değişirse önbellek anında
+# güncellenir; birden çok süreç/örnek varsa diğerleri eski belirteci en fazla bu süre kadar daha kabul eder.
+TOKEN_VERSION_CACHE_SECONDS = 30.0
+PASSWORD_CHANGED_CONCURRENTLY = "Şifreniz bu sırada başka bir oturumda değiştirildi. Lütfen yeniden giriş yapın."
 
 
 def engine_options(url: str) -> dict[str, Any]:
@@ -260,6 +267,7 @@ class PortfolioService:
         self.fx_provider = fx_provider
         self.eur_provider = eur_provider
         self._failed_logins: dict[str, list[float]] = {}
+        self._token_versions: dict[int, tuple[int, float]] = {}
         self._login_lock = threading.Lock()
         # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
         # PostgreSQL'de satır kilitleri (FOR UPDATE) eşzamanlılığı korur; ek süreç kilidi gerekmez.
@@ -422,33 +430,54 @@ class PortfolioService:
 
     def set_password(self, user_id: int, password: str, current_password: str | None = None,
                      ip: str | None = None) -> dict[str, Any]:
-        """Şifre belirler/değiştirir. Mevcut bir kimlik bilgisi (şifre veya eski PIN) varsa önce o doğrulanır."""
+        """Şifre belirler/değiştirir. Mevcut bir kimlik bilgisi (şifre veya eski PIN) varsa önce o doğrulanır.
+        Maliyet sırası: ucuz denetimler → hesap kilidi → mevcut şifre (tek PBKDF2) → yeni özet. Hatalı denemede yeni
+        özet hiç hesaplanmaz ve yazma kilidi tutulmaz. Başarıda belirteç sürümü artar; eski oturumlar geçersizleşir."""
         with self.SessionLocal() as session:
             user = session.get(User, user_id)
             if user is None:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
-            username = user.username
+            username, verified_hash = user.username, user.pin_hash
         problem = password_problem(password, username)
         if problem:
             raise PortfolioError(problem, 422)
-        new_hash = hash_password(password)
-        try:
-            return self._set_password_tx(user_id, new_hash, current_password)
-        except PortfolioError as exc:
-            if exc.status_code == 401:
+        if verified_hash:
+            self._check_lock(username)
+            if not current_password or not verify_password(current_password, verified_hash):
                 self._record_failure(username, ip, user_id)
-            raise
-
-    def _set_password_tx(self, user_id: int, new_hash: str, current_password: str | None) -> dict[str, Any]:
+                raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
+        new_hash = hash_password(password)
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
-            if user.pin_hash:
-                self._check_lock(user.username)
-                if not current_password or not verify_password(current_password, user.pin_hash):
-                    raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
+            if user.pin_hash != verified_hash:  # doğrulama ile yazma arasında başka bir istek şifreyi değiştirdi
+                raise PortfolioError(PASSWORD_CHANGED_CONCURRENTLY, 409)
             user.pin_hash = new_hash
             user.credential_kind = "password"
-            return self._user_dict(user, include_image=True)
+            user.token_version = (user.token_version or 0) + 1
+            version = user.token_version
+            data = self._user_dict(user, include_image=True)
+        with self._login_lock:
+            self._failed_logins.pop(username, None)
+            self._token_versions[user_id] = (version, time.monotonic())
+        return data
+
+    def token_version(self, user_id: int) -> int | None:
+        """Kullanıcının geçerli belirteç sürümü (kullanıcı yoksa None). Kısa süreli bellek önbelleğiyle okunur."""
+        now = time.monotonic()
+        with self._login_lock:
+            cached = self._token_versions.get(user_id)
+        if cached and now - cached[1] < TOKEN_VERSION_CACHE_SECONDS:
+            return cached[0]
+        with self.SessionLocal() as session:
+            row = session.execute(select(User.token_version).where(User.id == user_id)).first()
+        if row is None:
+            return None
+        version = row[0] or 0
+        with self._login_lock:
+            if len(self._token_versions) > 50_000:
+                self._token_versions.clear()
+            self._token_versions[user_id] = (version, now)
+        return version
 
     def credential_status(self, user_id: int) -> str | None:
         """None: kullanıcı yok, "password": güçlü şifreli hesap, "legacy": eski PIN'li veya kimlik bilgisiz hesap."""
