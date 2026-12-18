@@ -164,35 +164,61 @@ class SWRCache:
 class FailureBackoff:
     """Başarısız dış çağrıları anahtar bazında kısa süre hatırlar (negatif önbellek + geri çekilme).
 
-    - "not_found": `not_found_ttl` boyunca hatırlanır.
+    - "not_found": ilk kayıt `not_found_first_ttl`, süre bitince yine "yok" ise `not_found_ttl`.
     - "rate_limit": art arda her 429'da süre ikiye katlanır (`base`, 2×`base`, … en çok `max_delay`).
     - diğerleri (zaman aşımı / ağ): `base` süre.
-    Başarılı çağrı (`reset`) kaydı ve 429 sayacını siler. Kayıtlar yalnızca bellektedir.
+    Başarılı çağrı (`reset`) kaydı ve sayaçları siler. Kayıtlar yalnızca bellektedir; `record()` süresi dolan
+    kayıtları ve eskimiş sayaçları budar, toplamı `max_entries` ile sınırlar (önce en erken biten kayıt atılır).
     """
 
-    def __init__(self, base: float, max_delay: float, not_found_ttl: float,
-                 clock: Callable[[], float] = time.monotonic):
+    def __init__(self, base: float, max_delay: float, not_found_ttl: float, not_found_first_ttl: float | None = None,
+                 max_entries: int = 2000, clock: Callable[[], float] = time.monotonic):
         self.base = max(0.0, base)
         self.max_delay = max(self.base, max_delay)
         self.not_found_ttl = max(0.0, not_found_ttl)
+        self.not_found_first_ttl = self.not_found_ttl if not_found_first_ttl is None else max(0.0, not_found_first_ttl)
+        self.max_entries = max(1, max_entries)
+        # Sayaç, kayıt bittikten sonra da bu kadar süre hatırlanır (ardışık 429 / ikinci "yok" tespiti için)
+        self.streak_memory = 2 * max(self.max_delay, self.not_found_ttl, self.not_found_first_ttl)
         self._clock = clock
         self._entries: dict[Hashable, tuple[str, float]] = {}  # anahtar → (tür, bitiş zamanı)
-        self._streaks: dict[Hashable, int] = {}
+        self._streaks: dict[tuple[Hashable, str], tuple[int, float]] = {}  # (anahtar, tür) → (sayı, son kayıt)
         self._lock = threading.Lock()
 
     def record(self, key: Hashable, kind: str) -> float:
         """Hatayı kaydeder ve bu anahtar için bekleme süresini (sn) döner."""
         with self._lock:
+            now = self._clock()
+            self._prune(now)
+            count = 1
+            if kind in ("rate_limit", "not_found"):
+                previous = self._streaks.pop((key, kind), None)
+                count = previous[0] + 1 if previous else 1
+                self._streaks[(key, kind)] = (count, now)
             if kind == "not_found":
-                delay = self.not_found_ttl
+                delay = self.not_found_first_ttl if count == 1 else self.not_found_ttl
             elif kind == "rate_limit":
-                streak = self._streaks.get(key, 0) + 1
-                self._streaks[key] = streak
-                delay = min(self.base * (2 ** (streak - 1)), self.max_delay)
+                delay = min(self.base * (2 ** (count - 1)), self.max_delay)
             else:
                 delay = self.base
-            self._entries[key] = (kind, self._clock() + delay)
+            self._entries.pop(key, None)
+            self._entries[key] = (kind, now + delay)
+            self._cap()
             return delay
+
+    def _prune(self, now: float) -> None:
+        for key in [k for k, (_, until) in self._entries.items() if until <= now]:
+            del self._entries[key]
+        for skey in [k for k, (_, last) in self._streaks.items() if last + self.streak_memory <= now]:
+            del self._streaks[skey]
+
+    def _cap(self) -> None:
+        if len(self._entries) > self.max_entries:
+            for key in sorted(self._entries, key=lambda k: self._entries[k][1])[:len(self._entries) - self.max_entries]:
+                del self._entries[key]
+        if len(self._streaks) > self.max_entries:  # sözlük ekleme sırası = son kayıt sırası
+            for skey in list(self._streaks)[:len(self._streaks) - self.max_entries]:
+                del self._streaks[skey]
 
     def active(self, key: Hashable) -> tuple[str, float] | None:
         """Bekleme sürüyorsa (tür, kalan sn), yoksa None."""
@@ -209,9 +235,13 @@ class FailureBackoff:
     def reset(self, key: Hashable) -> None:
         with self._lock:
             self._entries.pop(key, None)
-            self._streaks.pop(key, None)
+            for skey in [k for k in self._streaks if k[0] == key]:
+                del self._streaks[skey]
 
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
             self._streaks.clear()
+
+    def __len__(self) -> int:
+        return len(self._entries)

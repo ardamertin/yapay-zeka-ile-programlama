@@ -150,7 +150,10 @@ _quote_cache = SWRCache(ttl=settings.quote_cache_ttl, maxsize=2048, name="anlık
 _search_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.search_cache_ttl)
 _stale_history: dict[tuple, pd.DataFrame] = {}
 # Başarısız indirme sembol bazında hatırlanır: bu sürede sağlayıcıya yeniden gidilmez, aynı hata hemen döner
-_failures = FailureBackoff(settings.market_error_ttl, settings.market_backoff_max, settings.market_not_found_ttl)
+_failures = FailureBackoff(settings.market_error_ttl, settings.market_backoff_max, settings.market_not_found_ttl,
+                           settings.market_not_found_first_ttl, settings.market_backoff_max_entries)
+# Bilinen geçerli semboller hiçbir zaman "sembol yok" sayılmaz: boş yanıt geçici sağlayıcı sorunudur
+_KNOWN_VALID_SYMBOLS = frozenset(ASSET_INDEX) | {s.strip().upper() for s in settings.warmup_symbols} | {"GC=F", "USDTRY=X"}
 # Yahoo'ya aynı anda en fazla N indirme: ani patlama hız kısıtlamasına (boş yanıt / zaman aşımı) yol açar
 _download_slots = threading.BoundedSemaphore(max(1, settings.max_parallel_downloads))
 # Günlük veride tek indirme (2 yıl) tüm kısa dönemleri besler; dönemler yerelde kesilir
@@ -445,11 +448,10 @@ def _store_late_result(future, key: tuple) -> None:
     try:
         df = _clean_frame(future.result())
     except Exception as exc:
-        _failures.record(symbol, _classify_failure(exc))
+        _failures.record(symbol, _failure_kind(symbol, _classify_failure(exc)))
         return
     if df.empty:
-        if not _has_known_data(symbol):
-            _failures.record(symbol, "not_found")
+        _failures.record(symbol, _failure_kind(symbol, "not_found"))
         return
     _failures.reset(symbol)
     _history_cache.set(key, df)
@@ -483,6 +485,13 @@ def _has_known_data(symbol: str) -> bool:
         return any(k[0] == symbol for k in _stale_history)
 
 
+def _failure_kind(symbol: str, kind: str) -> str:
+    """Katalog / önyükleme sembolü ya da daha önce verisi alınmış sembol için "yok" sonucu ağ hatasına çevrilir."""
+    if kind == "not_found" and (symbol in _KNOWN_VALID_SYMBOLS or _has_known_data(symbol)):
+        return "network"
+    return kind
+
+
 def _failure_error(symbol: str, kind: str, retry_after: float) -> MarketDataError:
     if kind == "not_found":
         return SymbolNotFoundError(symbol)
@@ -501,12 +510,12 @@ def _download_guarded(symbol: str, period: str, interval: str, key: tuple) -> pd
             raise
         kind = "network"
     except Exception as exc:
-        kind = _classify_failure(exc)
+        kind = _failure_kind(symbol, _classify_failure(exc))
     else:
         if not df.empty:
             _failures.reset(symbol)
             return df
-        kind = "network" if _has_known_data(symbol) else "not_found"
+        kind = _failure_kind(symbol, "not_found")
     logger.warning("Veri çekilemedi %s (%s)", symbol, kind)
     raise _failure_error(symbol, kind, _failures.record(symbol, kind))
 
@@ -515,8 +524,8 @@ def _load_history(symbol: str, period: str, interval: str, key: tuple) -> pd.Dat
     try:
         if symbol == GRAM_ALTIN:
             df = _gram_altin_history(period, interval)
-            if df.empty:
-                raise SymbolNotFoundError(symbol)
+            if df.empty:  # bileşenler katalogda: boş sonuç geçici sağlayıcı sorunudur
+                raise ProviderUnavailableError("network", settings.market_error_ttl)
         else:
             df = _download_guarded(symbol, period, interval, key)
     except ProviderUnavailableError:

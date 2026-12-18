@@ -123,7 +123,7 @@ def test_rate_limit_backoff_is_capped():
     backoff = FailureBackoff(30, 300, 600, clock=lambda: clock[0])
     delays = [backoff.record("X", "rate_limit") for _ in range(6)]
     assert delays == [30, 60, 120, 240, 300, 300]
-    assert backoff.record("Y", "timeout") == 30 and backoff.record("Z", "not_found") == 600
+    assert backoff.record("Y", "timeout") == 30 and backoff.record("Z", "not_found") == 600  # ilk TTL verilmezse uzun
     clock[0] = 601
     assert backoff.active("X") is None and backoff.active("Z") is None
 
@@ -214,3 +214,75 @@ def test_leaderboard_and_portfolio_api_flag_stale(client, monkeypatch):  # noqa:
 
     portfolio = client.get(f"/api/v1/users/{uid}/portfolio", headers=headers).json()
     assert portfolio["stale_symbols"] == ["NVDA"] and portfolio["holdings"][0]["price_stale"] is True
+
+
+# --------------------------------------------------------------------------- geçerli sembol korunur
+def test_catalog_symbol_empty_response_is_503_not_404(client, monkeypatch):  # noqa: F811
+    assert "AAPL" in market_data.ASSET_INDEX
+    calls = _counting(monkeypatch, _empty)
+    r = client.get("/api/v1/market/quote/AAPL")
+    assert r.status_code == 503 and r.json()["detail"] == PROVIDER_UNAVAILABLE_MESSAGE
+    assert "Retry-After" in r.headers
+    assert market_data._failures.active("AAPL")[0] == "network"
+    assert client.get("/api/v1/market/quote/AAPL").status_code == 503 and len(calls) == 1
+
+
+@pytest.mark.parametrize("symbol", ["GC=F", "USDTRY=X", "EURTRY=X"])
+def test_warmup_and_gold_components_never_not_found(monkeypatch, symbol):
+    _counting(monkeypatch, _empty)
+    with pytest.raises(ProviderUnavailableError):
+        market_data.get_history(symbol, "2y", "1d")
+    with pytest.raises(ProviderUnavailableError):  # gram altın da 404 değil 503 alır
+        market_data.get_history("GRAM-ALTIN", "1y", "1d")
+
+
+def test_unknown_symbol_not_found_ttl_is_short_then_long(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(market_data, "_failures", FailureBackoff(30, 300, 600, 60, clock=lambda: clock[0]))
+    calls = _counting(monkeypatch, _empty)
+    with pytest.raises(SymbolNotFoundError):
+        market_data.get_history("KATALOGDISI", "2y", "1d")
+    assert market_data._failures.active("KATALOGDISI") == ("not_found", 60)
+    clock[0] = 61
+    with pytest.raises(SymbolNotFoundError):
+        market_data.get_history("KATALOGDISI", "2y", "1d")
+    assert market_data._failures.active("KATALOGDISI") == ("not_found", 600)
+    assert len(calls) == 2
+
+    clock[0] = 700  # sembol artık veri döndürüyor: başarı sayacı sıfırlar
+    monkeypatch.setattr(market_data, "_download", synthetic_ohlcv)
+    assert not market_data.get_history("KATALOGDISI", "2y", "1d").empty
+    market_data._history_cache.clear()
+    market_data._stale_history.clear()
+    monkeypatch.setattr(market_data, "_download", _empty)
+    with pytest.raises(SymbolNotFoundError):
+        market_data.get_history("KATALOGDISI", "2y", "1d")
+    assert market_data._failures.active("KATALOGDISI") == ("not_found", 60)
+
+
+# --------------------------------------------------------------------------- bellek sınırı
+def test_backoff_prunes_expired_entries_and_streaks():
+    clock = [0.0]
+    backoff = FailureBackoff(30, 300, 600, 60, clock=lambda: clock[0])
+    for i in range(50):
+        backoff.record(f"S{i}", "rate_limit")
+        backoff.record(f"N{i}", "not_found")
+    assert len(backoff) == 100 and len(backoff._streaks) == 100
+    clock[0] = 31  # 429 kayıtlarının süresi doldu, not_found (60 sn) sürüyor; sayaçlar hâlâ hatırlanır
+    backoff.record("X", "timeout")
+    assert len(backoff) == 51 and len(backoff._streaks) == 100
+    clock[0] = backoff.streak_memory + 1000  # her şey eskidi
+    backoff.record("Y", "timeout")
+    assert len(backoff) == 1 and backoff._streaks == {}
+
+
+def test_backoff_caps_entry_count_dropping_earliest_expiry():
+    clock = [0.0]
+    backoff = FailureBackoff(30, 300, 600, 60, max_entries=5, clock=lambda: clock[0])
+    backoff.record("UZUN", "not_found")
+    for i in range(10):
+        clock[0] += 0.001
+        backoff.record(f"K{i}", "timeout")
+    assert len(backoff) == 5 and len(backoff._streaks) <= 5
+    assert backoff.active("UZUN") is not None  # 60 sn bitişli kayıt, 30 sn'liklerden önce atılmaz
+    assert backoff.active("K0") is None and backoff.active("K9") is not None
