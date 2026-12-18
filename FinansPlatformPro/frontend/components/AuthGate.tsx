@@ -7,9 +7,10 @@ import { AuthForm } from "./AccountCard";
 import { useRecentAccounts, WhoIsLoggingIn } from "./AccountSwitcher";
 import { PROTECTED_MEDIA } from "./UserAvatar";
 import { money } from "@/lib/format";
+import { DATA_DELAY_NOTE } from "@/lib/signalText";
 
 const FEATURES = [
-  { icon: CandlestickChart, title: "Canlı Piyasa Terminali", text: "BIST, ABD, emtia, döviz ve kripto için TradingView grafikleri." },
+  { icon: CandlestickChart, title: "Piyasa Terminali", text: "BIST, ABD, emtia, döviz ve kripto için mum grafikleri; veriler gecikmeli olabilir." },
   { icon: BrainCircuit, title: "Açıklanabilir Yapay Zekâ", text: "Deneysel AL / SAT / TUT sinyallerinin etken etken kırılımı; geçmiş isabeti Model Karnesi'nde." },
   { icon: Gauge, title: "Monte Carlo Risk Konisi", text: "1.000 senaryoluk simülasyonla %95 VaR analizi." },
   { icon: Newspaper, title: "Haber & Duygu Analizi", text: "Güncel haberlerden Türkçe/İngilizce duygu skoru." },
@@ -80,10 +81,10 @@ function AuthFormPage({ onBack }: { onBack?: () => void }) {
 
         <div className="relative max-w-xl">
           <h1 className="text-4xl font-bold leading-tight tracking-tight text-white xl:text-5xl">
-            Piyasaları yapay zekâyla <span className="bg-accent-grad bg-clip-text text-transparent">okuyun</span>.
+            Piyasaları deneysel model sinyalleriyle <span className="bg-accent-grad bg-clip-text text-transparent">inceleyin</span>.
           </h1>
           <p className="mt-4 text-base leading-relaxed text-slate-400">
-            Canlı veriler, açıklanabilir deneysel model sinyalleri ve risk analizi tek terminalde. {money(initial.TRY, "TRY", 0)} ve{" "}
+            Piyasa verileri, açıklanabilir deneysel model sinyalleri ve risk analizi tek terminalde. {DATA_DELAY_NOTE} {money(initial.TRY, "TRY", 0)} ve{" "}
             {money(initial.USD, "USD", 0)} sanal bakiyeyle risk almadan deneyin.
           </p>
           <ul className="mt-8 grid gap-4 sm:grid-cols-2">

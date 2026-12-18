@@ -8,6 +8,7 @@ import { ModelKarnesiNote } from "../ModelKarnesiNote";
 import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
+import { SIGNAL_STRENGTH_LABEL, SIGNAL_STRENGTH_NOTE, signalStrength } from "@/lib/signalText";
 
 /**
  * Günlük değişime göre Finviz tarzı renk skalası (−3% … +3%); tema zemininden yükseliş/düşüş rengine karışır.
@@ -91,7 +92,7 @@ function Tile({ q, onClick }: { q: Quote; onClick: () => void }) {
 function Legend() {
   return (
     <span className="hidden items-center gap-1 text-[10px] text-slate-500 sm:flex">
-      -%3
+      −%3
       {[-3, -1.5, 0, 1.5, 3].map((v) => (
         <span key={v} className="h-2.5 w-4 rounded-sm" style={{ background: heatColor(v) }} />
       ))}
@@ -146,7 +147,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
                 <th className="py-2 pr-2">Varlık</th>
                 <th className="py-2 pr-2">AI Skoru</th>
                 <th className="py-2 pr-2">Karar</th>
-                <th className="py-2 pr-2">Güven</th>
+                <th className="py-2 pr-2" title={SIGNAL_STRENGTH_NOTE}>{SIGNAL_STRENGTH_LABEL}</th>
                 <th className="py-2 pr-2">Belirleyici Etken</th>
                 <th className="py-2" />
               </tr>
@@ -168,7 +169,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
                     </div>
                   </td>
                   <td className="py-2.5 pr-2"><DecisionBadge decision={r.decision} /></td>
-                  <td className="py-2.5 pr-2 font-mono text-slate-300">{pct(r.confidence_pct, 1)}</td>
+                  <td className="py-2.5 pr-2 font-mono text-slate-300">{signalStrength(r.confidence_pct)}</td>
                   <td className="py-2.5 pr-2 text-xs text-slate-400">
                     {r.top_factor.label} (%{r.top_factor.weight_pct})
                   </td>

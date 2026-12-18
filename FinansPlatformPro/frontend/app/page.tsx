@@ -20,9 +20,10 @@ import { TradingCenter } from "@/components/modules/TradingCenter";
 import { BacktestPanel } from "@/components/modules/BacktestPanel";
 import { ModelKarnesi } from "@/components/modules/ModelKarnesi";
 import { OPEN_MODULE_EVENT } from "@/lib/navigation";
+import { DATA_DELAY_NOTE, SERVER_CONNECTED, SERVER_CONNECTED_SHORT } from "@/lib/signalText";
 
 const MODULES = [
-  { id: "terminal", label: "Canlı Piyasa", hint: "TradingView Terminal", icon: CandlestickChart },
+  { id: "terminal", label: "Canlı Piyasa", hint: "Grafik Terminali", icon: CandlestickChart },
   { id: "radar", label: "Isı Haritası", hint: "Deneysel Sinyal Radarı", icon: LayoutGrid },
   { id: "trade", label: "Alım-Satım", hint: "Çift Kasa Portföyü", icon: Wallet },
   { id: "trading-center", label: "İşlem Merkezi", hint: "Otomasyon · Acil Durdur · Onaylar", icon: Siren },
@@ -118,11 +119,12 @@ function Dashboard() {
                 className={`no-drag flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-medium ${
                   backendOnline ? "border-emerald/40 text-emerald-400" : "border-coral/40 text-red-400"
                 }`}
-                aria-label={backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}
+                aria-label={backendOnline ? `${SERVER_CONNECTED}. ${DATA_DELAY_NOTE}` : "Sunucuya ulaşılamıyor"}
+                title={backendOnline ? DATA_DELAY_NOTE : undefined}
               >
                 <span className={`size-1.5 rounded-full ${backendOnline ? "animate-pulse bg-emerald" : "bg-coral"}`} />
-                <span className="lg:hidden" aria-hidden>{backendOnline ? "Canlı" : "Bağlantı yok"}</span>
-                <span className="hidden lg:inline" aria-hidden>{backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}</span>
+                <span className="lg:hidden" aria-hidden>{backendOnline ? SERVER_CONNECTED_SHORT : "Bağlantı yok"}</span>
+                <span className="hidden lg:inline" aria-hidden>{backendOnline ? SERVER_CONNECTED : "Sunucuya ulaşılamıyor"}</span>
               </span>
             </div>
           </div>

@@ -23,7 +23,7 @@ async function fetchBrand(): Promise<{ name: string; domain?: string }> {
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await fetchBrand();
   const title = `${brand.name} — Yapay Zekâ Destekli Finans Terminali`;
-  const description = "Canlı piyasa verisi, açıklanabilir yapay zekâ, haber duygu analizi, risk analizi ve sanal portföy yönetimi.";
+  const description = "Piyasa verisi (gecikmeli olabilir), açıklanabilir deneysel model sinyalleri, haber duygu analizi, risk analizi ve sanal portföy yönetimi.";
   return {
     title,
     description,

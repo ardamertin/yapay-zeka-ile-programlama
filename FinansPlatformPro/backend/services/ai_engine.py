@@ -27,10 +27,45 @@ def tr_number(value: float, digits: int = 2) -> str:
     return f"-{text}" if value < 0 else text
 
 
+MINUS_SIGN = "\u2212"
+
+
 def tr_pct(value: float, digits: int = 2, signed: bool = False) -> str:
-    """Türkçe yüzde biçimi: %4,25 / -%3,10 / +%1,20."""
-    sign = "-" if value < 0 else ("+" if signed and value > 0 else "")
-    return f"{sign}%{tr_number(abs(value), digits)}"
+    """Türkçe yüzde biçimi: %4,25 / −%3,10 / +%1,20 (eksi işareti U+2212; sıfıra yuvarlanan değer işaretsiz)."""
+    body = tr_number(abs(value), digits)
+    if body.strip("0,") == "":
+        return f"%{body}"
+    sign = MINUS_SIGN if value < 0 else ("+" if signed and value > 0 else "")
+    return f"{sign}%{body}"
+
+
+_ONES = ["sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"]
+_TENS = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"]
+# İyelik + bulunma eki ("'inde") okunuşun son kelimesine göre seçilir: %73'ünde, %40'ında, %55'inde
+_LOCATIVE = {
+    "sıfır": "ında", "bir": "inde", "iki": "sinde", "üç": "ünde", "dört": "ünde", "beş": "inde", "altı": "sında",
+    "yedi": "sinde", "sekiz": "inde", "dokuz": "unda", "on": "unda", "yirmi": "sinde", "otuz": "unda", "kırk": "ında",
+    "elli": "sinde", "altmış": "ında", "yetmiş": "inde", "seksen": "inde", "doksan": "ında", "yüz": "ünde", "bin": "inde",
+}
+
+
+def _last_spoken_word(digits: str) -> str:
+    n = int(digits or "0")
+    if n == 0:
+        return "sıfır"
+    if n % 10:
+        return _ONES[n % 10]
+    if n % 100:
+        return _TENS[(n // 10) % 10]
+    return "yüz" if n % 1000 else "bin"
+
+
+def tr_pct_locative(value: float, digits: int = 1) -> str:
+    """"%73,4'ünde" biçimi: yüzde ve okunuşa uygun "-inde" eki (ondalıkta son okunan kelime virgülden sonrakidir)."""
+    text = tr_pct(value, digits)
+    number = text.lstrip(MINUS_SIGN + "+%")
+    integer, _, fraction = number.replace(".", "").partition(",")
+    return f"{text}'{_LOCATIVE[_last_spoken_word(fraction if fraction else integer)]}"
 
 
 def _round(value: float, digits: int = 4) -> float:
@@ -147,8 +182,9 @@ def forecast(
         risk["cvar_95_amount"] = _round(investment * cvar95, 2)
 
     summary = (
-        f"{horizon} günlük ufukta beklenen eğilim: {trend_text}. Medyan senaryoda getiri {tr_pct(expected_ret * 100, signed=True)}, "
-        f"yükseliş olasılığı {tr_pct(prob_up * 100, 1)}. %95 güven düzeyinde riske maruz değer (VaR) {tr_pct(var95 * 100)}"
+        f"{horizon} günlük ufukta simüle edilen senaryoların {tr_pct_locative(prob_up * 100, 1)} yükseliş var. "
+        f"Medyan senaryoda getiri {tr_pct(expected_ret * 100, signed=True)}. "
+        f"%95 güven düzeyinde riske maruz değer (VaR) {tr_pct(var95 * 100)}"
         + (f" ({tr_number(investment * var95)} tutarında olası kayıp)." if investment else ".")
     )
     sample_idx = rng.choice(simulations, size=min(20, simulations), replace=False)
@@ -379,7 +415,7 @@ def explain_decision(
         "confidence_pct": _round(confidence, 1),
         "composite_score": _round(composite),
         "breakdown": breakdown,
-        "summary": f"Model {tr_pct(confidence, 0)} güvenle {decision_text} kararı üretti. En belirleyici etken: {top['label']} (%{top['weight_pct']}). Karar kırılımı: {weights_text}.",
+        "summary": f"Model {decision_text} sinyali verdi; sinyal gücü {math.floor(confidence + 0.5)}/100 (olasılık değildir). En belirleyici etken: {top['label']} (%{top['weight_pct']}). Karar kırılımı: {weights_text}.",
         "disclaimer": DISCLAIMER,
     }
 

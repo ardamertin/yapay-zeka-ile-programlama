@@ -1,14 +1,12 @@
 // Model Karnesi ekranının saf yardımcıları: özet metni ve güven aralığı çubuğu geometrisi JSON'daki sayılardan türetilir.
 import type { ModelScorecard, ScorecardVarLevel } from "./api";
+import { MINUS_SIGN as MINUS, pct } from "./format.ts";
 
-const MINUS = "−";
 const NUM = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** "%49,9" biçimi (negatifte U+2212). */
+/** "%49,9" biçimi (negatifte U+2212); ortak `pct` yardımcısına bağlıdır. */
 export function pctText(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return "—";
-  const body = NUM.format(Math.abs(n));
-  return n < 0 && body !== NUM.format(0) ? `${MINUS}%${body}` : `%${body}`;
+  return pct(n, 1);
 }
 
 /** "−19,2 puan" / "+3,7 puan" biçimi. */

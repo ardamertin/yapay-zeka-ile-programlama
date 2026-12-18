@@ -1,13 +1,9 @@
 import type { BacktestMetrics, BacktestResponse } from "./api";
+import { pct } from "./format.ts";
 
-const PCT_FORMATTER = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const MINUS_SIGN = "−";
-
-/** Yüzde değerini Türkçe sayı biçiminde gösterir, ör. "%12,34" / "−%5,21" (U+2212 eksi işareti). */
+/** Yüzde değerini ortak biçimde gösterir, ör. "%12,34" / "−%5,21" (U+2212 eksi işareti). */
 export function formatPct(n: number): string {
-  const body = PCT_FORMATTER.format(Math.abs(n));
-  const roundsToZero = body === PCT_FORMATTER.format(0);
-  return n < 0 && !roundsToZero ? `${MINUS_SIGN}%${body}` : `%${body}`;
+  return pct(n, 2);
 }
 
 /** Çıkış maliyetli getiri varsa (açık pozisyon) onu, yoksa toplam getiriyi döner. */

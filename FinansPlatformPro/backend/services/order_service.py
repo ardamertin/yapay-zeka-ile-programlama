@@ -20,6 +20,7 @@ from backend.services.risk_engine import SIDE_BUY, SIDE_SELL, SIDES, OrderIntent
 SOURCE_USER = "kullanici"
 SOURCE_AI = "yapay_zeka"
 SOURCE_COPY = "kopyalama"
+NO_ORDER_ON_HOLD = "Model TUT sinyali verdi; emir önerilmedi."
 
 
 class OrderRejected(PortfolioError):
@@ -162,8 +163,8 @@ class OrderService:
 
         if side not in SIDES:
             order_id = self._record(user_id, None, symbol=symbol, side="TUT", source=SOURCE_AI, level=level, reason=reason,
-                                    risk=None, status="ONERI", message="Model TUT kararı üretti; emir önerilmedi.", ip=ip)
-            return {**base, "status": "ONERI", "order_id": order_id, "message": "Model TUT kararı üretti; emir önerilmedi."}
+                                    risk=None, status="ONERI", message=NO_ORDER_ON_HOLD, ip=ip)
+            return {**base, "status": "ONERI", "order_id": order_id, "message": NO_ORDER_ON_HOLD}
 
         if level == "otomatik" and (self.broker.is_live or self.broker.name != "paper"):
             raise PortfolioError("Otomatik emir seviyesi şimdilik yalnızca sanal broker (PaperBroker) ile kullanılabilir.", 409)
