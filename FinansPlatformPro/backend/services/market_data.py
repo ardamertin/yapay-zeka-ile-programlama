@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import threading
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +17,7 @@ from cachetools import TTLCache
 
 from concurrent.futures import TimeoutError as FutureTimeout
 
-from backend.core.cache import SWRCache, submit_io
+from backend.core.cache import FailureBackoff, SWRCache, submit_io
 from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,8 @@ _CURRENCY_OVERRIDES = {
     "XU100.IS": "TRY", "^GSPC": "USD", "^IXIC": "USD", "^GDAXI": "EUR",
     "USDTRY=X": "TRY", "EURTRY=X": "TRY", GRAM_ALTIN: "TRY",
 }
+# Yahoo/Binance sembol biçimi: harf, rakam ve . - = ^ _ (örn. XU100.IS, USDTRY=X, ^GSPC, BRK-B)
+_SYMBOL_PATTERN = re.compile(r"[A-Z0-9^][A-Z0-9.=^_-]{0,23}")
 _SYMBOL_ALIASES = {"GRAMALTIN": GRAM_ALTIN, "GRAM ALTIN": GRAM_ALTIN, "GRAM_ALTIN": GRAM_ALTIN, "XU100": "XU100.IS"}
 
 ASSET_INDEX: dict[str, dict[str, str]] = {
@@ -114,10 +117,29 @@ _INTRADAY_MAX_PERIOD = {"15m": {"5d", "1mo"}, "30m": {"5d", "1mo"}, "60m": {"5d"
 class MarketDataError(Exception):
     """Kullanıcıya gösterilebilir Türkçe mesaj taşıyan piyasa verisi hatası."""
 
-    def __init__(self, message: str, status_code: int = 404):
+    def __init__(self, message: str, status_code: int = 404, retry_after: int | None = None):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.retry_after = retry_after  # 503'te `Retry-After` başlığı (sn)
+
+
+PROVIDER_UNAVAILABLE_MESSAGE = "Piyasa veri sağlayıcısı şu an yanıt vermiyor, biraz sonra tekrar deneyin."
+
+
+class SymbolNotFoundError(MarketDataError):
+    """Sağlayıcı sembol için gerçekten veri döndürmedi (boş yanıt / sembol yok)."""
+
+    def __init__(self, symbol: str):
+        super().__init__(f"Sembol bulunamadı: {symbol}", 404)
+
+
+class ProviderUnavailableError(MarketDataError):
+    """Sağlayıcı geçici olarak yanıt vermiyor: `reason` = "rate_limit" (429), "timeout" veya "network"."""
+
+    def __init__(self, reason: str, retry_after: float):
+        super().__init__(PROVIDER_UNAVAILABLE_MESSAGE, 503, max(1, math.ceil(retry_after)))
+        self.reason = reason
 
 
 # --------------------------------------------------------------------------- önbellek
@@ -127,6 +149,8 @@ _history_cache = SWRCache(ttl=settings.history_cache_ttl, maxsize=1024, name="fi
 _quote_cache = SWRCache(ttl=settings.quote_cache_ttl, maxsize=2048, name="anlık fiyat")
 _search_cache: TTLCache = TTLCache(maxsize=512, ttl=settings.search_cache_ttl)
 _stale_history: dict[tuple, pd.DataFrame] = {}
+# Başarısız indirme sembol bazında hatırlanır: bu sürede sağlayıcıya yeniden gidilmez, aynı hata hemen döner
+_failures = FailureBackoff(settings.market_error_ttl, settings.market_backoff_max, settings.market_not_found_ttl)
 # Yahoo'ya aynı anda en fazla N indirme: ani patlama hız kısıtlamasına (boş yanıt / zaman aşımı) yol açar
 _download_slots = threading.BoundedSemaphore(max(1, settings.max_parallel_downloads))
 # Günlük veride tek indirme (2 yıl) tüm kısa dönemleri besler; dönemler yerelde kesilir
@@ -143,6 +167,7 @@ def clear_cache() -> None:
         _quote_cache.clear()
         _search_cache.clear()
         _stale_history.clear()
+        _failures.clear()
 
 
 # --------------------------------------------------------------------------- yardımcılar
@@ -150,7 +175,10 @@ def normalize_symbol(symbol: str) -> str:
     cleaned = (symbol or "").strip().upper()
     if not cleaned:
         raise MarketDataError("Sembol boş olamaz.", 400)
-    return _SYMBOL_ALIASES.get(cleaned, cleaned)
+    symbol = _SYMBOL_ALIASES.get(cleaned, cleaned)
+    if not _SYMBOL_PATTERN.fullmatch(symbol):  # biçimi geçersiz sembol için sağlayıcıya hiç gidilmez
+        raise SymbolNotFoundError(cleaned)
+    return symbol
 
 
 def resolve_currency(symbol: str, df: pd.DataFrame | None = None) -> str:
@@ -411,36 +439,92 @@ def prime(symbol: str = "USDTRY=X", timeout: float = 30.0) -> bool:
 
 
 def _store_late_result(future, key: tuple) -> None:
+    """Zaman aşımından sonra gelen sonuç da değerlendirilir: veri önbelleğe, hata türü geri çekilme kaydına yazılır
+    (böylece geçersiz sembolün ikinci isteği hızlı 404 alır)."""
+    symbol = key[0]
     try:
         df = _clean_frame(future.result())
-    except Exception:
+    except Exception as exc:
+        _failures.record(symbol, _classify_failure(exc))
         return
-    if not df.empty:
-        _history_cache.set(key, df)
-        with _lock:
-            _stale_history[key] = df
+    if df.empty:
+        if not _has_known_data(symbol):
+            _failures.record(symbol, "not_found")
+        return
+    _failures.reset(symbol)
+    _history_cache.set(key, df)
+    with _lock:
+        _stale_history[key] = df
+
+
+_RATE_LIMIT_MARKERS = ("429", "too many requests", "rate limit", "ratelimit")
+_NOT_FOUND_ERRORS = {"YFTickerMissingError", "YFTzMissingError", "YFPricesMissingError"}
+
+
+def _classify_failure(exc: BaseException) -> str:
+    """Sağlayıcı hatasını sınıflar: "rate_limit" (429), "not_found", "timeout" ya da "network"."""
+    name = type(exc).__name__
+    if name == "YFRateLimitError":
+        return "rate_limit"
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None and exc.response.status_code == 429:
+        return "rate_limit"
+    if name in _NOT_FOUND_ERRORS:
+        return "not_found"
+    if isinstance(exc, (TimeoutError, FutureTimeout, httpx.TimeoutException)):
+        return "timeout"
+    if any(marker in str(exc).lower() for marker in _RATE_LIMIT_MARKERS):
+        return "rate_limit"
+    return "network"
+
+
+def _has_known_data(symbol: str) -> bool:
+    """Sembol için daha önce veri alındıysa boş yanıt "sembol yok" değil, geçici sağlayıcı sorunudur."""
+    with _lock:
+        return any(k[0] == symbol for k in _stale_history)
+
+
+def _failure_error(symbol: str, kind: str, retry_after: float) -> MarketDataError:
+    if kind == "not_found":
+        return SymbolNotFoundError(symbol)
+    return ProviderUnavailableError(kind, retry_after)
+
+
+def _download_guarded(symbol: str, period: str, interval: str, key: tuple) -> pd.DataFrame:
+    """Geri çekilme penceresindeyse sağlayıcıya gitmeden aynı hatayı döner; sonucu sınıflayıp kaydeder."""
+    blocked = _failures.active(symbol)
+    if blocked is not None:
+        raise _failure_error(symbol, *blocked)
+    try:  # yavaşlayan tek bir kaynak tüm sayfayı bekletmesin
+        df = _clean_frame(_fetch_raw(symbol, period, interval, key))
+    except MarketDataError as exc:
+        if exc.status_code < 500 and exc.status_code != 451:
+            raise
+        kind = "network"
+    except Exception as exc:
+        kind = _classify_failure(exc)
+    else:
+        if not df.empty:
+            _failures.reset(symbol)
+            return df
+        kind = "network" if _has_known_data(symbol) else "not_found"
+    logger.warning("Veri çekilemedi %s (%s)", symbol, kind)
+    raise _failure_error(symbol, kind, _failures.record(symbol, kind))
 
 
 def _load_history(symbol: str, period: str, interval: str, key: tuple) -> pd.DataFrame:
     try:
         if symbol == GRAM_ALTIN:
             df = _gram_altin_history(period, interval)
-        else:  # yavaşlayan tek bir kaynak tüm sayfayı bekletmesin
-            df = _clean_frame(_fetch_raw(symbol, period, interval, key))
-    except MarketDataError:
-        raise
-    except Exception as exc:
-        logger.warning("Veri çekilemedi %s: %s", symbol, exc)
-        df = None
-
-    if df is None or df.empty:
+            if df.empty:
+                raise SymbolNotFoundError(symbol)
+        else:
+            df = _download_guarded(symbol, period, interval, key)
+    except ProviderUnavailableError:
         with _lock:
             stale = _stale_history.get(key)
-        if stale is not None:
+        if stale is not None:  # son başarılı veri varsa o döner
             return stale
-        if df is None:
-            raise MarketDataError("Veri sağlayıcısına şu anda ulaşılamıyor. Lütfen birkaç dakika sonra tekrar deneyin.", 503)
-        raise MarketDataError(f"'{symbol}' sembolü için veri bulunamadı.", 404)
+        raise
 
     with _lock:
         _stale_history[key] = df

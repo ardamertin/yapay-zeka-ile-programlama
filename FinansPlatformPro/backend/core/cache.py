@@ -159,3 +159,59 @@ class SWRCache:
             self._inflight.pop(key, None)
         future.set_result(value)
         return value
+
+
+class FailureBackoff:
+    """Başarısız dış çağrıları anahtar bazında kısa süre hatırlar (negatif önbellek + geri çekilme).
+
+    - "not_found": `not_found_ttl` boyunca hatırlanır.
+    - "rate_limit": art arda her 429'da süre ikiye katlanır (`base`, 2×`base`, … en çok `max_delay`).
+    - diğerleri (zaman aşımı / ağ): `base` süre.
+    Başarılı çağrı (`reset`) kaydı ve 429 sayacını siler. Kayıtlar yalnızca bellektedir.
+    """
+
+    def __init__(self, base: float, max_delay: float, not_found_ttl: float,
+                 clock: Callable[[], float] = time.monotonic):
+        self.base = max(0.0, base)
+        self.max_delay = max(self.base, max_delay)
+        self.not_found_ttl = max(0.0, not_found_ttl)
+        self._clock = clock
+        self._entries: dict[Hashable, tuple[str, float]] = {}  # anahtar → (tür, bitiş zamanı)
+        self._streaks: dict[Hashable, int] = {}
+        self._lock = threading.Lock()
+
+    def record(self, key: Hashable, kind: str) -> float:
+        """Hatayı kaydeder ve bu anahtar için bekleme süresini (sn) döner."""
+        with self._lock:
+            if kind == "not_found":
+                delay = self.not_found_ttl
+            elif kind == "rate_limit":
+                streak = self._streaks.get(key, 0) + 1
+                self._streaks[key] = streak
+                delay = min(self.base * (2 ** (streak - 1)), self.max_delay)
+            else:
+                delay = self.base
+            self._entries[key] = (kind, self._clock() + delay)
+            return delay
+
+    def active(self, key: Hashable) -> tuple[str, float] | None:
+        """Bekleme sürüyorsa (tür, kalan sn), yoksa None."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            remaining = entry[1] - self._clock()
+            if remaining <= 0:
+                del self._entries[key]
+                return None
+            return entry[0], remaining
+
+    def reset(self, key: Hashable) -> None:
+        with self._lock:
+            self._entries.pop(key, None)
+            self._streaks.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._streaks.clear()

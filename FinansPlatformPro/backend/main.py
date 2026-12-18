@@ -286,7 +286,9 @@ async def http_handler(_: Request, exc: StarletteHTTPException) -> JSONResponse:
 @app.exception_handler(AIEngineError)
 @app.exception_handler(PortfolioError)
 async def domain_handler(_: Request, exc: MarketDataError | AIEngineError | PortfolioError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+    retry_after = getattr(exc, "retry_after", None)
+    headers = {"Retry-After": str(retry_after)} if retry_after else None
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message}, headers=headers)
 
 
 @app.exception_handler(Exception)
@@ -931,7 +933,8 @@ def model_scorecard() -> dict[str, Any]:
 def leaderboard(limit: int = Query(default=20, ge=1, le=100),
                 svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     rows = svc.leaderboard(limit)
-    return {"title": "Yatırımcı Ligi", "count": len(rows), "rankings": rows}
+    stale_symbols = sorted({sym for row in rows for sym in row["stale_symbols"]})
+    return {"title": "Yatırımcı Ligi", "count": len(rows), "rankings": rows, "stale_symbols": stale_symbols}
 
 
 # --------------------------------------------------------------------------- güvenlik denetim kaydı (yönetici)

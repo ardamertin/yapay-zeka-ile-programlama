@@ -252,6 +252,8 @@ export interface Holding {
   unrealized_pnl: number;
   unrealized_pnl_pct: number;
   weight_pct: number;
+  /** Güncel fiyat alınamadı; değer son bilinen veya maliyet fiyatıyla hesaplandı. */
+  price_stale?: boolean;
 }
 export interface Portfolio {
   user: User;
@@ -259,6 +261,8 @@ export interface Portfolio {
   /** EUR/TRY kuru (yalnızca gösterim); alınamadıysa null. */
   eur_rate?: number | null;
   holdings: Holding[];
+  /** Fiyatı alınamayan semboller. */
+  stale_symbols?: string[];
   totals: {
     cash_try: number;
     holdings_try: number;
@@ -294,6 +298,9 @@ export interface Ranking {
   return_pct: number;
   holding_count: number;
   has_avatar_image?: boolean;
+  /** Bu kullanıcının getirisinde fiyatı alınamayan varlık var. */
+  price_stale?: boolean;
+  stale_symbols?: string[];
 }
 export interface Optimization {
   risk_profile: RiskProfile;
