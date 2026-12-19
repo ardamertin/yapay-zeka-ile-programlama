@@ -89,6 +89,12 @@ class Settings:
     external_timeout: float = float(os.getenv("EXTERNAL_TIMEOUT", "5"))  # yfinance / RSS / reCAPTCHA (sn)
     # Yahoo'ya aynı anda gönderilecek en fazla indirme: ani istek patlaması hız kısıtlamasına (boş yanıt) yol açar
     max_parallel_downloads: int = int(os.getenv("MAX_PARALLEL_DOWNLOADS", "4"))
+    # Başarısız indirme sembol bazında hatırlanır; bu sürede sağlayıcıya yeniden gidilmez (sn)
+    market_error_ttl: int = int(os.getenv("MARKET_ERROR_TTL", "30"))  # zaman aşımı / ağ hatası; 429'da başlangıç
+    market_backoff_max: int = int(os.getenv("MARKET_BACKOFF_MAX", "300"))  # 429'da üstel artışın üst sınırı
+    market_not_found_first_ttl: int = int(os.getenv("MARKET_NOT_FOUND_FIRST_TTL", "60"))  # katalog dışı ilk boş yanıt
+    market_not_found_ttl: int = int(os.getenv("MARKET_NOT_FOUND_TTL", "600"))  # süre bitince yine boşsa "sembol yok"
+    market_backoff_max_entries: int = int(os.getenv("MARKET_BACKOFF_MAX_ENTRIES", "2000"))  # bellek üst sınırı
     warmup_enabled: bool = os.getenv("WARMUP_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
     warmup_symbols: list[str] = field(default_factory=lambda: [s.strip() for s in os.getenv(
         "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X,EURTRY=X").split(",") if s.strip()])

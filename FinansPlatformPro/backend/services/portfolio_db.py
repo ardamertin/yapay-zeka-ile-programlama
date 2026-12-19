@@ -661,14 +661,17 @@ class PortfolioService:
 
     # ---------------------------------------------------------------- değerleme
     def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal],
-                 eur_rate: Decimal | None = None) -> dict[str, Any]:
+                 eur_rate: Decimal | None = None, stale: set[str] | None = None) -> dict[str, Any]:
+        """`stale`: fiyatı alınamayan semboller (paylaşılan önbellekle birlikte taşınır)."""
+        stale = set() if stale is None else stale
         rows, holdings_try = [], Decimal(0)
         for h in holdings:
             if h.symbol not in price_cache:
                 try:
                     price_cache[h.symbol] = self._price(h.symbol)[0]
                 except Exception:
-                    price_cache[h.symbol] = h.avg_cost  # fiyat alınamazsa maliyetle değerlenir
+                    price_cache[h.symbol] = h.avg_cost  # fiyat alınamazsa maliyetle değerlenir (price_stale işaretli)
+                    stale.add(h.symbol)
             price = price_cache[h.symbol]
             value = h.quantity * price
             cost = h.quantity * h.avg_cost
@@ -679,6 +682,7 @@ class PortfolioService:
                 "avg_cost": float(h.avg_cost), "price": float(price), "market_value": float(_money(value)),
                 "market_value_try": float(_money(value_try)), "unrealized_pnl": float(_money(value - cost)),
                 "unrealized_pnl_pct": float(((price / h.avg_cost - 1) * 100).quantize(MONEY)) if h.avg_cost else 0.0,
+                "price_stale": h.symbol in stale,
             })
         cash_try = user.try_balance + user.usd_balance * rate
         equity_try = cash_try + holdings_try
@@ -690,6 +694,7 @@ class PortfolioService:
             "fx_rate": float(rate),
             "eur_rate": float(eur_rate) if eur_rate is not None else None,
             "holdings": rows,
+            "stale_symbols": sorted({row["symbol"] for row in rows if row["price_stale"]}),
             "totals": {
                 "cash_try": float(_money(cash_try)),
                 "holdings_try": float(_money(holdings_try)),
@@ -712,16 +717,19 @@ class PortfolioService:
     def leaderboard(self, limit: int = 20) -> list[dict[str, Any]]:
         rate = self._rate()
         cache: dict[str, Decimal] = {}
+        stale: set[str] = set()
         with self.SessionLocal() as session:
             users = list(session.scalars(select(User)))
             rows = []
             for u in users:
-                v = self._valuate(u, list(u.holdings), rate, cache)
+                v = self._valuate(u, list(u.holdings), rate, cache, stale=stale)
                 rows.append({
                     "user_id": u.id, "username": u.username, "display_name": u.display_name,
                     "equity_try": v["totals"]["equity_try"], "return_pct": v["totals"]["return_pct"],
                     "holding_count": len(v["holdings"]),
                     "has_avatar_image": bool(u.avatar_image),
+                    "price_stale": bool(v["stale_symbols"]),
+                    "stale_symbols": v["stale_symbols"],
                 })
         rows.sort(key=lambda r: (-r["return_pct"], r["user_id"]))
         for i, r in enumerate(rows[:limit], start=1):

@@ -63,7 +63,7 @@ def test_provider_error_without_cache_is_turkish(monkeypatch):
     monkeypatch.setattr(market_data, "_download", lambda *a: (_ for _ in ()).throw(RuntimeError("limit")))
     with pytest.raises(MarketDataError) as exc:
         market_data.get_history("TSLA")
-    assert exc.value.status_code == 503 and "ulaşılamıyor" in exc.value.message
+    assert exc.value.status_code == 503 and exc.value.message == market_data.PROVIDER_UNAVAILABLE_MESSAGE
 
 
 def test_invalid_period_message():
@@ -244,4 +244,4 @@ def test_binance_symbol_error_without_cache_is_turkish(monkeypatch):
     monkeypatch.setattr(market_data.BinancePublicProvider, "fetch_history", boom)
     with pytest.raises(MarketDataError) as exc:
         market_data.get_history("SOLUSDT", "1y", "1d")
-    assert exc.value.status_code == 503 and "ulaşılamıyor" in exc.value.message
+    assert exc.value.status_code == 503 and exc.value.message == market_data.PROVIDER_UNAVAILABLE_MESSAGE

@@ -3,15 +3,16 @@
 import { Fragment, useState } from "react";
 import { ChevronDown, Copy, Crown, Medal, RefreshCw, Trophy, Users } from "lucide-react";
 import { useApp } from "../AppContext";
-import { Card, Empty, ErrorNote, Loading } from "../ui";
+import { Card, Empty, ErrorNote, Loading, StaleNotice, StaleTag } from "../ui";
 import { UserAvatar } from "../UserAvatar";
 import { api, errorMessage, type Portfolio, type Ranking } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
+import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
 
 export function League() {
   const { user, notify, refreshPortfolio, portfolioVersion, avatarId } = useApp();
-  const board = useFetch<{ title: string; count: number; rankings: Ranking[] }>(`/api/v1/leaderboard?limit=50&v=${portfolioVersion}`, 60_000);
+  const board = useFetch<{ title: string; count: number; rankings: Ranking[]; stale_symbols?: string[] }>(`/api/v1/leaderboard?limit=50&v=${portfolioVersion}`, 60_000);
   const [open, setOpen] = useState<number | null>(null);
   const [copying, setCopying] = useState<number | null>(null);
 
@@ -75,6 +76,7 @@ export function League() {
           <Empty text="Ligde henüz yatırımcı yok. İlk hesabı siz oluşturun!" icon={<Users className="size-6" />} />
         ) : (
           <div className="overflow-x-auto">
+            <StaleNotice text={stalePriceWarning(board.data?.stale_symbols)} />
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="table-head">
@@ -106,7 +108,10 @@ export function League() {
                           </button>
                         </td>
                         <td className="py-2.5 pr-2 text-right font-mono text-slate-200">{money(r.equity_try, "TRY")}</td>
-                        <td className={`py-2.5 pr-2 text-right font-mono font-semibold ${trendClass(r.return_pct)}`}>{pct(r.return_pct, 2, true)}</td>
+                        <td className={`py-2.5 pr-2 text-right font-mono font-semibold ${trendClass(r.return_pct)}`}>
+                          {pct(r.return_pct, 2, true)}
+                          {isPriceStale(r) && <StaleTag label={STALE_PRICE_TAG} title={STALE_PRICE_TAG_TITLE} />}
+                        </td>
                         <td className="py-2.5 pr-2 text-right font-mono text-slate-300">{r.holding_count}</td>
                         <td className="py-2.5 text-right">
                           <button
@@ -161,6 +166,7 @@ function LeaderWeights({ userId }: { userId: number }) {
             <span className="size-2 rounded-full" style={{ background: `hsl(${(i * 67) % 360} 70% 55%)` }} />
             <span className="font-mono">{h.symbol}</span> {pct(h.weight_pct)}
             <span className={trendClass(h.unrealized_pnl_pct)}>({pct(h.unrealized_pnl_pct, 2, true)})</span>
+            {isPriceStale(h) && <StaleTag label={STALE_PRICE_TAG} title={STALE_PRICE_TAG_TITLE} />}
           </span>
         ))}
         <span className="text-slate-500">Nakit {pct(cashPct)}</span>
