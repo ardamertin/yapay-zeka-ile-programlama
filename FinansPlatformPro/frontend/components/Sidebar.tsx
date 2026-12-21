@@ -7,6 +7,8 @@ import { PasswordUpgradeCard } from "./AccountCard";
 import { api, errorMessage, type MessageResponse, type Quote } from "@/lib/api";
 import { equityView } from "@/lib/currency";
 import { money, num, parseInput, pct, trendClass } from "@/lib/format";
+import { OfflineOrderNote } from "@/components/CachedDataTag";
+import { offlineOrderNote } from "@/lib/dataStatus";
 
 export function Sidebar() {
   return (
@@ -46,7 +48,7 @@ function WatchlistCard() {
                 onClick={() => toggleWatchlist(symbol)}
                 title="İzleme listesinden çıkar"
                 aria-label="İzleme listesinden çıkar"
-                className="shrink-0 text-slate-500 transition hover:text-red-400"
+                className="tap shrink-0 rounded-lg text-slate-500 transition hover:text-red-400"
               >
                 <X className="size-3.5" />
               </button>
@@ -73,7 +75,7 @@ function WalletCards() {
           <Wallet className="size-4 text-electric" /> Çift Cüzdan
         </h2>
         <button
-          className="text-slate-400 transition hover:text-white"
+          className="tap rounded-lg text-slate-400 transition hover:text-white"
           aria-label="Cüzdanı yenile"
           title="Cüzdanı yenile"
           onClick={async () => {
@@ -127,7 +129,7 @@ function WalletTile({ icon, label, value }: { icon: React.ReactNode; label: stri
 }
 
 function FxDesk() {
-  const { user, portfolio, config, notify, refreshPortfolio } = useApp();
+  const { user, portfolio, config, notify, refreshPortfolio, backendOnline } = useApp();
   const [from, setFrom] = useState<"TRY" | "USD">("TRY");
   const [amountText, setAmountText] = useState("");
   const [rate, setRate] = useState<number | null>(null);
@@ -179,11 +181,13 @@ function FxDesk() {
       </h2>
       <p className="mb-3 text-xs text-slate-500">TL ↔ USD anlık kurla takas (FX Swap)</p>
 
-      <label className="mb-1 block text-xs text-slate-400">Gönderilecek tutar ({from})</label>
+      <label htmlFor="fx-amount" className="mb-1 block text-xs text-slate-400">Gönderilecek tutar ({from})</label>
       <div className="flex gap-2">
         <input
+          id="fx-amount"
           className="input font-mono"
           inputMode="decimal"
+          aria-label={`Döviz takasında gönderilecek tutar (${from})`}
           placeholder="0,00"
           value={amountText}
           onChange={(e) => setAmountText(e.target.value)}
@@ -192,13 +196,13 @@ function FxDesk() {
           className="btn-ghost shrink-0 px-3"
           onClick={() => setFrom(to)}
           title="Yönü değiştir"
-          aria-label="Takas yönünü değiştir"
+          aria-label={`Takas yönünü değiştir (şu an ${from} → ${to})`}
         >
           {from} → {to}
         </button>
       </div>
       {user && available != null && (
-        <button className="mt-1 text-[11px] text-electric hover:underline" onClick={() => setAmountText(num(available, 2).replace(/\./g, ""))}>
+        <button className="mt-1 text-[11px] text-electric hover:underline max-lg:min-h-10" onClick={() => setAmountText(num(available, 2).replace(/\./g, ""))}>
           Kullanılabilir: {money(available, from)} (tamamını kullan)
         </button>
       )}
@@ -210,10 +214,11 @@ function FxDesk() {
         <Row label="Alacağınız tutar" value={received != null ? money(received, to) : "—"} strong />
       </div>
 
-      <button className="btn-primary mt-3 w-full" onClick={swap} disabled={busy || !rate}>
+      <button className="btn-primary mt-3 w-full" onClick={swap} disabled={busy || !rate || !backendOnline}>
         <ArrowDownUp className="size-4" />
         {busy ? "Takas yapılıyor…" : `${from} → ${to} Takası Yap`}
       </button>
+      <OfflineOrderNote note={offlineOrderNote(backendOnline)} className="mt-2 text-center" />
       {!user && <p className="mt-2 text-center text-[11px] text-slate-500">Hesaplama herkese açıktır; takas için giriş yapmalısınız.</p>}
     </section>
   );

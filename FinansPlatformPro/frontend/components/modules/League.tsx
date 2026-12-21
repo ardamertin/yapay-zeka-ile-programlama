@@ -9,9 +9,13 @@ import { api, errorMessage, type Portfolio, type Ranking } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
+import { CachedDataTag } from "@/components/CachedDataTag";
+import { OfflineOrderNote } from "@/components/CachedDataTag";
+import { offlineOrderNote } from "@/lib/dataStatus";
 
 export function League() {
-  const { user, notify, refreshPortfolio, portfolioVersion, avatarId } = useApp();
+  const { user, notify, refreshPortfolio, portfolioVersion, avatarId, backendOnline } = useApp();
+  const offlineNote = offlineOrderNote(backendOnline);
   const board = useFetch<{ title: string; count: number; rankings: Ranking[]; stale_symbols?: string[] }>(`/api/v1/leaderboard?limit=50&v=${portfolioVersion}`, 60_000);
   const [open, setOpen] = useState<number | null>(null);
   const [copying, setCopying] = useState<number | null>(null);
@@ -61,6 +65,7 @@ export function League() {
 
       <Card
         title={board.data?.title ?? "Yatırımcı Ligi"}
+        badge={<CachedDataTag state={board} />}
         icon={<Trophy className="size-4 text-electric" />}
         action={
           <button className="btn-ghost px-2 py-1 text-xs" onClick={board.reload}>
@@ -68,6 +73,7 @@ export function League() {
           </button>
         }
       >
+        <OfflineOrderNote note={offlineNote} className="mb-2" />
         {board.loading && !board.data ? (
           <Loading text="Lig sıralaması hesaplanıyor…" />
         ) : board.error && !board.data ? (
@@ -116,8 +122,8 @@ export function League() {
                         <td className="py-2.5 text-right">
                           <button
                             className="btn-primary px-2.5 py-1 text-xs"
-                            disabled={!user || self || r.holding_count === 0 || copying !== null}
-                            title={!user ? "Kopyalamak için giriş yapın" : self ? "Kendi portföyünüzü kopyalayamazsınız" : r.holding_count === 0 ? "Bu yatırımcının açık pozisyonu yok" : "Portföyü kopyala"}
+                            disabled={!user || self || r.holding_count === 0 || copying !== null || !backendOnline}
+                            title={offlineNote ?? (!user ? "Kopyalamak için giriş yapın" : self ? "Kendi portföyünüzü kopyalayamazsınız" : r.holding_count === 0 ? "Bu yatırımcının açık pozisyonu yok" : "Portföyü kopyala")}
                             onClick={() => copy(r)}
                           >
                             <Copy className="size-3.5" /> {copying === r.user_id ? "Kopyalanıyor…" : "Portföyü Kopyala"}
