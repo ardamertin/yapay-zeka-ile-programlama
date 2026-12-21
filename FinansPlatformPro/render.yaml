@@ -6,6 +6,7 @@ services:
     plan: free
     region: frankfurt
     buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    # İstemci IP'si uygulamada X-Forwarded-For sağdan çözülür (TRUSTED_PROXY_HOPS, varsayılan 1); uvicorn'un seçtiği değer kullanılmaz
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
     healthCheckPath: /api/v1/health
     autoDeploy: true

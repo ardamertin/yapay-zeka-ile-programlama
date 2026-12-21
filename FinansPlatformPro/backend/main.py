@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backend.core.cache import SWRCache, submit_background
 from backend.core.config import APP_NAME, BACKTEST_DISCLAIMER, settings
 from backend.core.rate_limit import (
-    AuthGateMiddleware, BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter,
+    AuthGateMiddleware, BodySizeLimitMiddleware, ClientIPMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowLimiter,
     rule,
 )
 from backend.core.security import (
@@ -198,7 +198,7 @@ PUBLIC_ENDPOINTS = [
     ("POST", r"^/api/v1/admin/kill-switch/?$"),  # kendi yönetici anahtarıyla korunur
 ]
 
-# Middleware sırası (dıştan içe): CORS → güvenlik başlıkları → hız sınırı → üyelik duvarı → gövde boyutu sınırı →
+# Middleware sırası (dıştan içe): istemci IP'si → CORS → güvenlik başlıkları → hız sınırı → üyelik duvarı → gövde boyutu sınırı →
 # sıkıştırma → uygulama. CORS en dışta olduğundan 401/413/429 yanıtları da tarayıcıda okunabilir.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
@@ -216,6 +216,8 @@ app.add_middleware(
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "WWW-Authenticate"],
     max_age=600,
 )
+# En dışta: hız sınırı ve denetim kaydı X-Forwarded-For'un sağdan çözülmüş (sahtelenemeyen) değerini görür.
+app.add_middleware(ClientIPMiddleware, trusted_hops=settings.trusted_proxy_hops)
 
 
 # --------------------------------------------------------------------------- Türkçe hata işleyiciler

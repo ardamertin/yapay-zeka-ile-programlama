@@ -1,6 +1,7 @@
 """Bağımlılıksız ASGI güvenlik katmanı: IP bazlı hız sınırı, üyelik duvarı, istek gövdesi boyut sınırı, güvenlik başlıkları."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
@@ -91,6 +92,77 @@ class SlidingWindowLimiter:
 def _client_ip(scope: Scope) -> str:
     client = scope.get("client")
     return client[0] if client else "bilinmiyor"
+
+
+# --------------------------------------------------------------------------- gerçek istemci IP'si
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _parse_forwarded_ip(entry: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`1.2.3.4`, `1.2.3.4:5678`, `2001:db8::1` veya `[2001:db8::1]:443` → IP; geçersizse None."""
+    entry = entry.strip().strip('"')
+    if entry.startswith("["):
+        entry = entry[1:entry.find("]")] if "]" in entry else entry
+    elif entry.count(":") == 1:
+        entry = entry.split(":", 1)[0]
+    try:
+        return ipaddress.ip_address(entry)
+    except ValueError:
+        return None
+
+
+def _is_internal(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Platformun iç ağ atlamaları (özel, döngü, yerel bağlantı, CGNAT) gerçek istemci olamaz."""
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip in _CGNAT
+
+
+def resolve_client_ip(peer: str | None, forwarded_for: list[str], trusted_hops: int) -> str | None:
+    """Vekil sunucuların arkasında gerçek istemci IP'si.
+
+    Her vekil, bağlandığı adresi X-Forwarded-For'un SAĞINA ekler; soldaki değerleri istemci istediği gibi yazabilir.
+    Bu yüzden liste sağdan okunur, iç ağ atlamaları atlanır ve `trusted_hops`'uncu genel IP istemci sayılır.
+    Geçersiz bir değere rastlanırsa (vekilin yazdığı bölüm bozuk) güvenli tarafta kalınır ve bağlantı adresi döner.
+    `trusted_hops` 0 ise başlık tamamen yok sayılır."""
+    if trusted_hops <= 0 or not forwarded_for:
+        return peer
+    entries = [e for header in forwarded_for for e in header.split(",") if e.strip()]
+    if not entries:
+        return peer
+    public_seen: list[str] = []
+    rightmost: str | None = None
+    for entry in reversed(entries):
+        ip = _parse_forwarded_ip(entry)
+        if ip is None:
+            break
+        rightmost = rightmost or str(ip)
+        if _is_internal(ip):
+            continue
+        public_seen.append(str(ip))
+        if len(public_seen) == trusted_hops:
+            return public_seen[-1]
+    if public_seen:  # beklenenden az genel atlama: istemciye en yakın olanı al
+        return public_seen[-1]
+    return rightmost or peer
+
+
+class ClientIPMiddleware:
+    """En dış katman: `scope["client"]` değerini gerçek istemci IP'siyle değiştirir; hız sınırı, denetim kaydı ve
+    `request.client` bu değeri kullanır. uvicorn `--forwarded-allow-ips "*"` ile en soldaki (istemcinin yazdığı) değeri
+    seçtiği için onun sonucuna güvenilmez; X-Forwarded-For burada sağdan yeniden çözülür."""
+
+    def __init__(self, app: ASGIApp, trusted_hops: int = 1):
+        self.app = app
+        self.trusted_hops = trusted_hops
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket") and self.trusted_hops > 0:
+            forwarded = [v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"x-forwarded-for"]
+            if forwarded:
+                peer = scope.get("client")
+                ip = resolve_client_ip(peer[0] if peer else None, forwarded, self.trusted_hops)
+                if ip:
+                    scope = {**scope, "client": (ip, peer[1] if peer else 0)}
+        await self.app(scope, receive, send)
 
 
 async def _send_json(send: Send, status: int, payload: dict[str, Any], headers: list[tuple[bytes, bytes]]) -> None:
