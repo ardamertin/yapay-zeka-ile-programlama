@@ -49,7 +49,7 @@ export function SettingsMenu({ items, active, onNavigate }: { items: QuickNavIte
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className="grid size-9 place-items-center rounded-xl border border-line bg-night/40 text-slate-300 transition hover:border-electric/60 hover:text-white"
+        className="grid size-10 place-items-center rounded-xl lg:size-9 border border-line bg-night/40 text-slate-300 transition hover:border-electric/60 hover:text-white"
         aria-label={open ? "Ayarlar menüsünü kapat" : "Ayarlar menüsünü aç"}
         aria-expanded={open}
         title="Ayarlar"

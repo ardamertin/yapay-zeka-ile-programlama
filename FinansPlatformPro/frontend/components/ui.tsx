@@ -1,9 +1,11 @@
 import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Card({ title, icon, action, children, className = "" }: {
+export function Card({ title, icon, badge, action, children, className = "" }: {
   title?: ReactNode;
   icon?: ReactNode;
+  /** Başlığın yanında gösterilen durum etiketi (ör. "Son alınan veri gösteriliyor"). */
+  badge?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -13,10 +15,13 @@ export function Card({ title, icon, action, children, className = "" }: {
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && (
-            <h2 className="card-title">
-              {icon}
-              {title}
-            </h2>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="card-title">
+                {icon}
+                {title}
+              </h2>
+              {badge}
+            </div>
           )}
           {action}
         </div>

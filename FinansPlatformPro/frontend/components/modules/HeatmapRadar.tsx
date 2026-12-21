@@ -9,6 +9,7 @@ import { type Overview, type Quote, type Radar } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { pct, price } from "@/lib/format";
 import { SIGNAL_STRENGTH_LABEL, SIGNAL_STRENGTH_NOTE, signalStrength } from "@/lib/signalText";
+import { CachedDataTag } from "@/components/CachedDataTag";
 
 /**
  * Günlük değişime göre Finviz tarzı renk skalası (−3% … +3%); tema zemininden yükseliş/düşüş rengine karışır.
@@ -38,6 +39,7 @@ export function HeatmapRadar({ onOpen }: { onOpen: () => void }) {
     <div className="flex flex-col gap-4">
       <Card
         title="Küresel Isı Haritası"
+        badge={<CachedDataTag state={overview} />}
         icon={<LayoutGrid className="size-4 text-electric" />}
         action={
           stats.total > 0 && (
@@ -103,7 +105,7 @@ function Legend() {
 
 function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: string }) => void }) {
   // Tüm katalog tek istekte sunucuda taranır (IP başına AI hız sınırına takılmamak için).
-  const { data, error, loading, refreshing, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
+  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
   // Haber duyguları sunucuda hazırlanırken geçici sonuç gösterilir; hazır olunca radar sessizce güncellenir.
   const pending = Boolean(data?.sentiment_pending);
   useEffect(() => {
@@ -116,6 +118,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
   return (
     <Card
       title="Deneysel Sinyal Radarı — Skoru En Yüksek 5"
+      badge={<CachedDataTag state={{ fromCache, error }} />}
       icon={<RadarIcon className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-400">

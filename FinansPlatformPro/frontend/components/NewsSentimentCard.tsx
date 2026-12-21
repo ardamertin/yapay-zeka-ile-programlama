@@ -5,6 +5,7 @@ import { Card, Disclaimer, Empty, ErrorNote, Skeleton } from "./ui";
 import type { NewsArticle, Sentiment, SentimentLabel } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
 import { num, relativeTime } from "@/lib/format";
+import { CachedDataTag } from "@/components/CachedDataTag";
 
 const TONE: Record<SentimentLabel, { text: string; bg: string; bar: string }> = {
   Olumlu: { text: "text-emerald-400", bg: "bg-emerald/15 text-emerald-400 ring-emerald/40", bar: "var(--t-up)" },
@@ -79,11 +80,12 @@ function ArticleRow({ a }: { a: NewsArticle }) {
 }
 
 export function NewsSentimentCard({ symbol }: { symbol: string }) {
-  const { data, error, loading, refreshing, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
+  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
 
   return (
     <Card
       title="Canlı Haber & Duygu Analizi"
+      badge={<CachedDataTag state={{ fromCache, error }} />}
       icon={<Newspaper className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-500">
