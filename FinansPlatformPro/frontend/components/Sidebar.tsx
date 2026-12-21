@@ -6,6 +6,7 @@ import { useApp } from "./AppContext";
 import { PasswordUpgradeCard } from "./AccountCard";
 import { api, errorMessage, type MessageResponse, type Quote } from "@/lib/api";
 import { equityView } from "@/lib/currency";
+import { readCache } from "@/lib/cache";
 import { money, num, parseInput, pct, trendClass } from "@/lib/format";
 import { OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
@@ -140,10 +141,16 @@ function FxDesk() {
       setRate(portfolio.fx_rate);
       return;
     }
+    // Oturum açıkken portföy yanıtı kuru zaten getirir: ayrı USD/TRY isteği atılmaz (şeridin önbelleği ara değer).
+    if (user && !portfolio) {
+      const cached = readCache<Record<string, Quote>>("ticker")?.value?.["USDTRY=X"]?.price;
+      if (cached) setRate(cached);
+      return;
+    }
     api<Quote>("/api/v1/market/quote/USDTRY=X")
       .then((q) => setRate(q.price ?? null))
       .catch(() => setRate(null));
-  }, [portfolio?.fx_rate]);
+  }, [portfolio?.fx_rate, user, portfolio]);
 
   const spread = config?.fx_spread ?? 0.002;
   const amount = parseInput(amountText);

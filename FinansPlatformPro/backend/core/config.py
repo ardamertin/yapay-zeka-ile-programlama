@@ -98,6 +98,12 @@ class Settings:
     market_not_found_first_ttl: int = int(os.getenv("MARKET_NOT_FOUND_FIRST_TTL", "60"))  # katalog dışı ilk boş yanıt
     market_not_found_ttl: int = int(os.getenv("MARKET_NOT_FOUND_TTL", "600"))  # süre bitince yine boşsa "sembol yok"
     market_backoff_max_entries: int = int(os.getenv("MARKET_BACKOFF_MAX_ENTRIES", "2000"))  # bellek üst sınırı
+    # Emir fiyatı en fazla bu kadar eski olabilir (sn; verinin sağlayıcıdan alındığı andan itibaren). Aşılırsa
+    # önce taze fiyat çekilir, o da olmazsa emir 503 ile reddedilir.
+    max_order_price_age: int = int(os.getenv("MAX_ORDER_PRICE_AGE", "900"))
+    # Son iyi fiyat veritabanına (last_prices) sembol başına en fazla bu sıklıkta yazılır (sn); yalnızca gösterim yedeği
+    last_price_persist_interval: int = int(os.getenv("LAST_PRICE_PERSIST_INTERVAL", "300"))
+    leaderboard_cache_ttl: int = int(os.getenv("LEADERBOARD_CACHE_TTL", "30"))  # lig sonucu bellekte (sn); 0 = kapalı
     warmup_enabled: bool = os.getenv("WARMUP_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
     warmup_symbols: list[str] = field(default_factory=lambda: [s.strip() for s in os.getenv(
         "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X,EURTRY=X").split(",") if s.strip()])
@@ -132,6 +138,8 @@ DISCLAIMER = (
     "Bu içerik yapay zekâ modelleri tarafından üretilmiştir ve yatırım tavsiyesi değildir. "
     "Yatırım kararlarınızı kendi araştırmanıza dayanarak veriniz."
 )
+
+ORDER_PRICE_UNAVAILABLE = "Güncel fiyat alınamadığı için emir verilemedi; biraz sonra tekrar deneyin."
 
 BACKTEST_DISCLAIMER = (
     f"{DISCLAIMER} Geçmiş performans sonuçları gelecekteki getiriyi garanti etmez."

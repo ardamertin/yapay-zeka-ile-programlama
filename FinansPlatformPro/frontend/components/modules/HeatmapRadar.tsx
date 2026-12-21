@@ -15,7 +15,7 @@ import { CachedDataTag } from "@/components/CachedDataTag";
  * Günlük değişime göre Finviz tarzı renk skalası (−3% … +3%); tema zemininden yükseliş/düşüş rengine karışır.
  * Karışım üst sınırı, kutucuktaki beyaz metnin iki temada da WCAG AA (≥ 4.5:1) kalmasını sağlar.
  */
-function heatColor(change?: number): string {
+function heatColor(change?: number | null): string {
   if (change == null) return "var(--t-line)";
   const t = Math.max(-1, Math.min(1, change / 3));
   const k = Math.round(12 + Math.pow(Math.abs(t), 0.7) * 46);

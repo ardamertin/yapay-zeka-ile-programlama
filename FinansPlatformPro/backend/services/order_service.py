@@ -10,6 +10,7 @@ Otomasyon seviyeleri yalnızca yapay zekâ kaynaklı emirleri etkiler; kullanıc
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -42,6 +43,11 @@ class PricedOrder:
     price: Decimal
     currency: str
     value_try: Decimal
+    price_as_of: datetime | None = None  # fiyatın sağlayıcıdan alındığı an
+
+
+def _parse_time(value: Any) -> datetime | None:
+    return datetime.fromisoformat(value) if isinstance(value, str) and value else None
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -61,7 +67,8 @@ class OrderService:
         if side not in SIDES:
             raise PortfolioError(f"Geçersiz emir yönü: '{side}'. İzin verilen değerler: AL, SAT.", 422)
         qty, amt = _dec(quantity), _dec(amount)
-        price, currency = self.portfolio.quote(symbol)
+        info = self.portfolio.quote_info(symbol)  # yalnızca taze canlı fiyat; değilse 503
+        price, currency = info.price, info.currency
         if side == SIDE_BUY:
             if sell_all:
                 raise PortfolioError("'Tamamını sat' seçeneği yalnızca satış emirlerinde kullanılabilir.", 422)
@@ -82,7 +89,8 @@ class OrderService:
         if value_local is None or value_local <= 0:
             raise PortfolioError("Emir tutarı sıfırdan büyük olmalıdır.", 422)
         rate = self.portfolio.usdtry() if currency == "USD" else Decimal(1)
-        return PricedOrder(symbol, side, qty, amt, sell_all, price, currency, (value_local * rate).quantize(MONEY))
+        return PricedOrder(symbol, side, qty, amt, sell_all, price, currency, (value_local * rate).quantize(MONEY),
+                           info.as_of)
 
     def risk_context(self, user_id: int, symbol: str) -> RiskContext:
         snapshot = self.portfolio.get_portfolio(user_id)
@@ -111,6 +119,7 @@ class OrderService:
             currency=order.currency if order else None, value_try=order.value_try if order else None,
             reason=(reason or None) and reason[:2000], risk_approved=None if risk is None else risk.approved,
             risk_summary=None if risk is None else risk.summary, status=status, result_message=message, ip=ip,
+            price_as_of=order.price_as_of if order else None,
         )
 
     def _execute(self, user_id: int, order_id: int, order: PricedOrder, ip: str | None) -> dict[str, Any]:
@@ -121,9 +130,10 @@ class OrderService:
             ))
         except BrokerError as exc:
             self.portfolio.update_order(order_id, status="HATA", result_message=exc.message)
-            raise PortfolioError(exc.message, exc.status_code) from None
+            raise PortfolioError(exc.message, exc.status_code, exc.retry_after) from None
         self.portfolio.update_order(order_id, status="GERCEKLESTI", result_message=fill.message,
-                                    price=fill.price, filled_quantity=fill.filled_quantity)
+                                    price=fill.price, filled_quantity=fill.filled_quantity,
+                                    price_as_of=_parse_time((fill.raw or {}).get("price_as_of")) or order.price_as_of)
         return fill.raw or {"message": fill.message}
 
     def submit(self, user_id: int, symbol: str, side: str, quantity: Any = None, amount: Any = None,
@@ -215,7 +225,7 @@ class OrderService:
                                         result_message=risk.summary)
             raise OrderRejected(f"Emir onay anındaki risk kontrolünden geçemedi. {risk.summary}", order_id, risk)
         self.portfolio.update_order(order_id, status="ISLENIYOR", risk_approved=True, risk_summary=risk.summary,
-                                    price=order.price, value_try=order.value_try)
+                                    price=order.price, value_try=order.value_try, price_as_of=order.price_as_of)
         fill = self._execute(user_id, order_id, order, ip)
         return {**fill, "order_id": order_id, "risk": risk.as_dict()}
 

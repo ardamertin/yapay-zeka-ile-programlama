@@ -44,7 +44,7 @@ class PaperBroker(Broker):
             else:
                 raise BrokerError(f"Geçersiz emir yönü: '{order.side}'. İzin verilen değerler: AL, SAT.", 422)
         except PortfolioError as exc:
-            raise BrokerError(exc.message, exc.status_code) from None
+            raise BrokerError(exc.message, exc.status_code, exc.retry_after) from None
         result = OrderResult(
             order_id=order_id, status=STATUS_FILLED, symbol=order.symbol, side=order.side,
             filled_quantity=Decimal(str(fill["quantity"])), price=Decimal(str(fill["price"])),

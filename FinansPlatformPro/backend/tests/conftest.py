@@ -50,11 +50,14 @@ def synthetic_ohlcv(symbol: str, period: str = "1y", interval: str = "1d") -> pd
 @pytest.fixture(autouse=True)
 def offline_market(monkeypatch):
     market_data.clear_cache()
+    market_data.set_price_store(None)  # kalıcı son fiyat deposu testler arasında taşınmaz
     monkeypatch.setattr(market_data, "_download", synthetic_ohlcv)
     monkeypatch.setattr(market_data, "_remote_search", lambda q, limit: [
         {"symbol": "IBM", "name": "International Business Machines", "exchange": "NYSE", "type": "Hisse", "source": "arama"}
     ])
     yield
+    drain_background()
+    market_data.set_price_store(None)
     market_data.clear_cache()
 
 

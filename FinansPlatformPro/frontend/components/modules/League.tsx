@@ -6,17 +6,19 @@ import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading, StaleNotice, StaleTag } from "../ui";
 import { UserAvatar } from "../UserAvatar";
 import { api, errorMessage, type Portfolio, type Ranking } from "@/lib/api";
-import { useFetch } from "@/lib/hooks";
+import { useFetch, useReloadOnChange } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
 import { CachedDataTag } from "@/components/CachedDataTag";
 import { OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
+import { orderResultMessage } from "@/lib/priceTime";
 
 export function League() {
   const { user, notify, refreshPortfolio, portfolioVersion, avatarId, backendOnline } = useApp();
   const offlineNote = offlineOrderNote(backendOnline);
-  const board = useFetch<{ title: string; count: number; rankings: Ranking[]; stale_symbols?: string[] }>(`/api/v1/leaderboard?limit=50&v=${portfolioVersion}`, 60_000);
+  const board = useFetch<{ title: string; count: number; rankings: Ranking[]; stale_symbols?: string[] }>("/api/v1/leaderboard?limit=50", 60_000);
+  useReloadOnChange(portfolioVersion, board.reload);
   const [open, setOpen] = useState<number | null>(null);
   const [copying, setCopying] = useState<number | null>(null);
 
@@ -25,8 +27,8 @@ export function League() {
     if (!window.confirm(`${leader.display_name} adlı yatırımcının portföy ağırlıkları, nakit bakiyenizle orantılı olarak kasanıza kopyalanacak. Onaylıyor musunuz?`)) return;
     setCopying(leader.user_id);
     try {
-      const res = await api<{ message: string }>(`/api/v1/users/${user.id}/copy`, { body: { leader_id: leader.user_id } });
-      notify(res.message, "success");
+      const res = await api<{ message: string; price_as_of?: string }>(`/api/v1/users/${user.id}/copy`, { body: { leader_id: leader.user_id } });
+      notify(orderResultMessage(res.message, res.price_as_of), "success");
       await refreshPortfolio();
     } catch (err) {
       notify(errorMessage(err), "error");

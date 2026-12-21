@@ -4,7 +4,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Callable, Iterator
@@ -17,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.core.config import normalize_database_url, settings
+from backend.core.config import ORDER_PRICE_UNAVAILABLE, normalize_database_url, settings
 from backend.services.avatar_image import AvatarImageError, sanitize_avatar_image
 from backend.core.security import (
     DISPLAY_NAME_LENGTH_RULE, DISPLAY_NAME_MAX_LENGTH, DISPLAY_NAME_RULE, USERNAME_RULE, hash_ip, hash_password, is_safe_text, is_valid_username, password_problem,
@@ -32,15 +34,39 @@ PRICE = Decimal("0.000001")
 MIN_QTY = Decimal("0.000001")
 CURRENCIES = ("TRY", "USD")
 
-PriceProvider = Callable[[str], tuple[float, str]]  # sembol -> (fiyat, para birimi)
+# sembol -> (fiyat, para birimi) veya (fiyat, para birimi, {"as_of": ISO zaman, "stale": kalıcı yedek mi})
+PriceProvider = Callable[[str], tuple]
 FxProvider = Callable[[], float]                   # USD/TRY (veya EUR/TRY) kuru
+
+# Soğuk portföy isteğinde kur ve fiyatlar paralel çekilir (dış indirme sınırı market_data içinde ayrıca uygulanır)
+_fetch_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="portfoy-fiyat")
 
 
 class PortfolioError(Exception):
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, retry_after: int | None = None):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.retry_after = retry_after  # 503'te `Retry-After` başlığı (sn)
+
+
+@dataclass(frozen=True)
+class PriceInfo:
+    price: Decimal
+    currency: str
+    as_of: datetime | None  # fiyatın sağlayıcıdan alındığı an
+    stale: bool = False     # kalıcı yedekten (yalnızca gösterim); emirde asla kullanılmaz
+
+    @property
+    def as_of_iso(self) -> str | None:
+        return self.as_of.isoformat() if self.as_of else None
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    moment = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def _now() -> datetime:
@@ -137,6 +163,7 @@ class Transaction(Base):
     fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 6), nullable=True)
     realized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    price_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # fiyat/kur alınma anı
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
@@ -174,9 +201,19 @@ class OrderAudit(Base):
     status: Mapped[str] = mapped_column(String(20), index=True)
     result_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     filled_quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 6), nullable=True)
+    price_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class LastPrice(Base):
+    """Sembolün son iyi fiyatı: yeniden başlatmadan sonra canlı veri alınamazsa YALNIZCA gösterim yedeği."""
+    __tablename__ = "last_prices"
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 6))
+    currency: Mapped[str] = mapped_column(String(8))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class SystemFlag(Base):
@@ -220,10 +257,12 @@ INVALID_CREDENTIALS = "Kullanıcı adı veya şifre hatalı."
 _DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan kullanıcıda süre farkını azaltır
 
 # Sonradan eklenen sütunlar: eski veritabanlarına başlangıçta otomatik eklenir (geriye dönük uyumluluk)
-# Yeni tablolar (order_audit, system_flags) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
+# Yeni tablolar (order_audit, system_flags, last_prices) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
 _ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)",
                             "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN",
-                            "avatar_image": "TEXT", "token_version": "INTEGER"}}
+                            "avatar_image": "TEXT", "token_version": "INTEGER"},
+                  "transactions": {"price_as_of": "TIMESTAMP WITH TIME ZONE"},
+                  "order_audit": {"price_as_of": "TIMESTAMP WITH TIME ZONE"}}
 
 # Belirteç sürümü önbelleği (sn): her istekte veritabanına gidilmez. Şifre bu süreçte değişirse önbellek anında
 # güncellenir; birden çok süreç/örnek varsa diğerleri eski belirteci en fazla bu süre kadar daha kabul eder.
@@ -250,10 +289,22 @@ def engine_options(url: str) -> dict[str, Any]:
     return kwargs
 
 
+def _iso_or_none(value: datetime | None) -> str | None:
+    moment = _parse_time(value)
+    return moment.isoformat() if moment else None
+
+
+def _copy_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**r, "stale_symbols": list(r["stale_symbols"])} for r in rows]
+
+
 # --------------------------------------------------------------------------- servis
 class PortfolioService:
     def __init__(self, database_url: str | None, price_provider: PriceProvider, fx_provider: FxProvider,
-                 eur_provider: FxProvider | None = None):
+                 eur_provider: FxProvider | None = None, order_price_provider: PriceProvider | None = None,
+                 order_fx_provider: FxProvider | None = None):
+        """`price_provider`/`fx_provider`: gösterim (kalıcı yedek fiyat dönebilir). `order_*`: para hareketi için
+        taze fiyat/kur (verilmezse gösterim sağlayıcısı kullanılır; yaş ve yedek denetimi yine uygulanır)."""
         url = normalize_database_url(database_url or settings.database_url)
         self.engine = create_engine(url, **engine_options(url))
         if url.startswith("sqlite"):
@@ -266,6 +317,11 @@ class PortfolioService:
         self.price_provider = price_provider
         self.fx_provider = fx_provider
         self.eur_provider = eur_provider
+        self.order_price_provider = order_price_provider or price_provider
+        self.order_fx_provider = order_fx_provider or fx_provider
+        self._board_cache: dict[int, tuple[float, int, list[dict[str, Any]]]] = {}
+        self._board_generation = 0
+        self._board_lock = threading.Lock()
         self._failed_logins: dict[str, list[float]] = {}
         self._token_versions: dict[int, tuple[int, float]] = {}
         self._login_lock = threading.Lock()
@@ -274,15 +330,23 @@ class PortfolioService:
         self._write_lock: threading.RLock | None = threading.RLock() if url.startswith("sqlite") else None
 
     @contextmanager
-    def _write_tx(self) -> Iterator[Session]:
-        """Atomik yazma işlemi: kilit + tek transaction. Bakiye kontrolleri yalnızca bunun içinde yapılır."""
+    def _write_tx(self, invalidate: bool = True) -> Iterator[Session]:
+        """Atomik yazma işlemi: kilit + tek transaction. Bakiye kontrolleri yalnızca bunun içinde yapılır.
+        Başarılı yazmadan sonra lig önbelleği geçersizleşir (`invalidate=False`: ligi etkilemeyen kayıtlar)."""
         if self._write_lock is None:
             with self.SessionLocal.begin() as session:
                 yield session
-            return
-        with self._write_lock:
-            with self.SessionLocal.begin() as session:
-                yield session
+        else:
+            with self._write_lock:
+                with self.SessionLocal.begin() as session:
+                    yield session
+        if invalidate:
+            self._invalidate_leaderboard()
+
+    def _invalidate_leaderboard(self) -> None:
+        with self._board_lock:
+            self._board_generation += 1
+            self._board_cache.clear()
 
     def _migrate(self) -> None:
         inspector = inspect(self.engine)
@@ -310,15 +374,62 @@ class PortfolioService:
             return None
         return rate if rate > 0 else None
 
-    def _price(self, symbol: str) -> tuple[Decimal, str]:
-        price, currency = self.price_provider(symbol)
-        currency = currency.upper()
+    def _price_info(self, symbol: str, provider: PriceProvider) -> PriceInfo:
+        result = provider(symbol)
+        price, currency = result[0], str(result[1]).upper()
+        meta = result[2] if len(result) > 2 and result[2] else {}
         if currency not in CURRENCIES:
             raise PortfolioError(f"'{symbol}' {currency} cinsinden işlem görüyor; yalnızca TRY veya USD cinsinden varlıklar alınıp satılabilir.")
         price = _d(price).quantize(PRICE)
         if price <= 0:
             raise PortfolioError(f"'{symbol}' için geçerli bir fiyat alınamadı.", 503)
-        return price, currency
+        return PriceInfo(price, currency, _parse_time(meta.get("as_of")), bool(meta.get("stale")))
+
+    def _price(self, symbol: str) -> tuple[Decimal, str]:
+        info = self._price_info(symbol, self.price_provider)
+        return info.price, info.currency
+
+    @staticmethod
+    def _order_price_error(exc: Exception) -> PortfolioError:
+        """Sağlayıcı hatası: 4xx (ör. sembol yok) aynen, diğerleri "güncel fiyat alınamadı" (503 + Retry-After)."""
+        status = getattr(exc, "status_code", None)
+        if isinstance(status, int) and status < 500:
+            return PortfolioError(getattr(exc, "message", str(exc)), status)
+        retry = getattr(exc, "retry_after", None) or settings.market_error_ttl
+        return PortfolioError(ORDER_PRICE_UNAVAILABLE, 503, retry_after=int(retry))
+
+    def _check_order_freshness(self, as_of: datetime | None, stale: bool) -> None:
+        """Kalıcı yedek fiyat/kur emirde asla kullanılmaz; yaşı MAX_ORDER_PRICE_AGE'i aşan fiyat reddedilir.
+        Zaman bilgisi vermeyen sağlayıcının fiyatı (ör. testlerdeki sabit fiyat) alındığı anda sayılır."""
+        too_old = as_of is not None and (_now() - as_of).total_seconds() > settings.max_order_price_age
+        if stale or too_old:
+            raise PortfolioError(ORDER_PRICE_UNAVAILABLE, 503, retry_after=int(settings.market_error_ttl))
+
+    def _order_price(self, symbol: str) -> PriceInfo:
+        """Emir/kopyalama fiyatı: yalnızca taze canlı fiyat."""
+        try:
+            info = self._price_info(symbol, self.order_price_provider)
+        except PortfolioError:
+            raise
+        except Exception as exc:
+            raise self._order_price_error(exc) from None
+        self._check_order_freshness(info.as_of, info.stale)
+        return info
+
+    def _order_rate(self) -> Decimal:
+        """Para hareketinde (döviz takası, kopyalamadaki otomatik takas) kullanılan USD/TRY: taze canlı kur."""
+        try:
+            raw = self.order_fx_provider()
+        except Exception as exc:
+            raise self._order_price_error(exc) from None
+        if isinstance(raw, tuple):  # (kur, {"as_of", "stale"})
+            rate, meta = _d(raw[0]), raw[1] or {}
+            self._check_order_freshness(_parse_time(meta.get("as_of")), bool(meta.get("stale")))
+        else:
+            rate = _d(raw)
+        if rate <= 0:
+            raise PortfolioError("Geçerli bir USD/TRY kuru alınamadı.", 503)
+        return rate
 
     @staticmethod
     def _locked_user(session: Session, user_id: int) -> User:
@@ -537,7 +648,7 @@ class PortfolioService:
         amount = _money(amount)
         if amount <= 0:
             raise PortfolioError("Takas tutarı sıfırdan büyük olmalıdır.")
-        rate = self._rate()
+        rate = self._order_rate()
         to_currency = "USD" if from_currency == "TRY" else "TRY"
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
@@ -576,15 +687,17 @@ class PortfolioService:
 
     # ---------------------------------------------------------------- alım / satım
     def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None, ip: str | None = None) -> dict[str, Any]:
-        price, currency = self._price(symbol)
+        info = self._order_price(symbol)
+        price, currency, as_of = info.price, info.currency, info.as_of or _now()
         qty = self._resolve_quantity(price, quantity, amount)
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
-            holding = self._buy_locked(session, user, symbol, qty, price, currency)
+            holding = self._buy_locked(session, user, symbol, qty, price, currency, price_as_of=as_of)
             cost = _money(qty * price)
             result = {
                 "message": f"{symbol} için {_fmt_qty(qty)} lot alım işlemi gerçekleşti. Toplam tutar: {_fmt(cost)} {currency}.",
                 "symbol": symbol, "quantity": float(qty), "price": float(price), "total": float(cost), "currency": currency,
+                "price_as_of": as_of.isoformat(),
                 "holding": {"quantity": float(holding.quantity), "avg_cost": float(holding.avg_cost)},
                 "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
             }
@@ -601,7 +714,7 @@ class PortfolioService:
         return qty
 
     def _buy_locked(self, session: Session, user: User, symbol: str, qty: Decimal, price: Decimal, currency: str,
-                    note: str | None = None) -> Holding:
+                    note: str | None = None, price_as_of: datetime | None = None) -> Holding:
         cost = _money(qty * price)
         attr = self._balance_attr(currency)
         balance = getattr(user, attr)
@@ -619,12 +732,13 @@ class PortfolioService:
             holding.avg_cost = ((holding.quantity * holding.avg_cost + qty * price) / new_qty).quantize(PRICE)
             holding.quantity = _qty(new_qty)
         session.add(Transaction(user_id=user.id, kind="ALIS", symbol=symbol, currency=currency, quantity=qty,
-                                price=price, amount=cost, note=note))
+                                price=price, amount=cost, note=note, price_as_of=price_as_of))
         session.flush()
         return holding
 
     def sell(self, user_id: int, symbol: str, quantity: Any = None, sell_all: bool = False, ip: str | None = None) -> dict[str, Any]:
-        price, currency = self._price(symbol)
+        info = self._order_price(symbol)
+        price, currency, as_of = info.price, info.currency, info.as_of or _now()
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             holding = session.execute(
@@ -648,31 +762,39 @@ class PortfolioService:
             if remaining < MIN_QTY:
                 session.delete(holding)
             session.add(Transaction(user_id=user.id, kind="SATIS", symbol=symbol, currency=currency, quantity=qty,
-                                    price=price, amount=proceeds, realized_pnl=pnl))
+                                    price=price, amount=proceeds, realized_pnl=pnl, price_as_of=as_of))
             outcome = "kâr" if pnl >= 0 else "zarar"
             result = {
                 "message": f"{symbol} için {_fmt_qty(qty)} lot satış işlemi gerçekleşti. Gerçekleşen {outcome}: {_fmt(abs(pnl))} {currency}.",
                 "symbol": symbol, "quantity": float(qty), "price": float(price), "total": float(proceeds),
                 "currency": currency, "realized_pnl": float(pnl), "remaining_quantity": float(max(remaining, Decimal(0))),
+                "price_as_of": as_of.isoformat(),
                 "balances": {"TRY": float(user.try_balance), "USD": float(user.usd_balance)},
             }
         self._audit_value(user_id, f"{symbol} satışı", proceeds, currency, None, ip)
         return result
 
     # ---------------------------------------------------------------- değerleme
-    def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal],
-                 eur_rate: Decimal | None = None, stale: set[str] | None = None) -> dict[str, Any]:
-        """`stale`: fiyatı alınamayan semboller (paylaşılan önbellekle birlikte taşınır)."""
-        stale = set() if stale is None else stale
+    def _display_price(self, symbol: str) -> PriceInfo | None:
+        """Gösterim fiyatı; alınamazsa None (çağıran maliyetle değerler ve `price_stale` işaretler)."""
+        try:
+            return self._price_info(symbol, self.price_provider)
+        except Exception:
+            return None
+
+    def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, prices: dict[str, PriceInfo | None],
+                 eur_rate: Decimal | None = None,
+                 lookup: Callable[[str], PriceInfo | None] | None = None) -> dict[str, Any]:
+        """`prices`: paylaşılabilir fiyat önbelleği. Fiyatı alınamayan sembol None olarak tutulur; böyle bir sembol
+        her kullanıcıda KENDİ maliyetiyle değerlenir (önbelleğe maliyet yazılmaz) ve `price_stale` işaretlenir."""
+        lookup = lookup or self._display_price
         rows, holdings_try = [], Decimal(0)
         for h in holdings:
-            if h.symbol not in price_cache:
-                try:
-                    price_cache[h.symbol] = self._price(h.symbol)[0]
-                except Exception:
-                    price_cache[h.symbol] = h.avg_cost  # fiyat alınamazsa maliyetle değerlenir (price_stale işaretli)
-                    stale.add(h.symbol)
-            price = price_cache[h.symbol]
+            if h.symbol not in prices:
+                prices[h.symbol] = lookup(h.symbol)
+            info = prices[h.symbol]
+            price = info.price if info is not None else h.avg_cost
+            stale = info is None or info.stale
             value = h.quantity * price
             cost = h.quantity * h.avg_cost
             value_try = value * (rate if h.currency == "USD" else 1)
@@ -682,7 +804,8 @@ class PortfolioService:
                 "avg_cost": float(h.avg_cost), "price": float(price), "market_value": float(_money(value)),
                 "market_value_try": float(_money(value_try)), "unrealized_pnl": float(_money(value - cost)),
                 "unrealized_pnl_pct": float(((price / h.avg_cost - 1) * 100).quantize(MONEY)) if h.avg_cost else 0.0,
-                "price_stale": h.symbol in stale,
+                "price_stale": stale,
+                "price_as_of": info.as_of_iso if info is not None else None,
             })
         cash_try = user.try_balance + user.usd_balance * rate
         equity_try = cash_try + holdings_try
@@ -707,22 +830,43 @@ class PortfolioService:
         }
 
     def get_portfolio(self, user_id: int) -> dict[str, Any]:
+        """Soğuk önbellekte USD/TRY, EUR/TRY ve varlık fiyatları sıralı değil paralel çekilir."""
+        with self.SessionLocal() as session:
+            symbols = list(session.scalars(select(Holding.symbol).where(Holding.user_id == user_id)))
+        eur_future = _fetch_pool.submit(self._eur_rate)
+        price_futures = {sym: _fetch_pool.submit(self._display_price, sym) for sym in symbols}
         rate = self._rate()
+        eur_rate = eur_future.result()
+        prices = {sym: future.result() for sym, future in price_futures.items()}
         with self.SessionLocal() as session:
             user = session.get(User, user_id)
             if user is None:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
-            return self._valuate(user, list(user.holdings), rate, {}, self._eur_rate())
+            return self._valuate(user, list(user.holdings), rate, prices, eur_rate)
 
     def leaderboard(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Sonuç LEADERBOARD_CACHE_TTL saniye (aynı `limit` için) bellekte tutulur; para hareketi önbelleği siler."""
+        ttl = settings.leaderboard_cache_ttl
+        now = time.monotonic()
+        with self._board_lock:
+            generation = self._board_generation
+            cached = self._board_cache.get(limit)
+        if ttl > 0 and cached is not None and now - cached[0] < ttl and cached[1] == generation:
+            return _copy_rows(cached[2])
+        rows = self._compute_leaderboard(limit)
+        with self._board_lock:
+            if ttl > 0 and self._board_generation == generation:  # hesap sürerken yazma olduysa önbelleğe alınmaz
+                self._board_cache[limit] = (now, generation, rows)
+        return _copy_rows(rows)
+
+    def _compute_leaderboard(self, limit: int) -> list[dict[str, Any]]:
         rate = self._rate()
-        cache: dict[str, Decimal] = {}
-        stale: set[str] = set()
+        prices: dict[str, PriceInfo | None] = {}
         with self.SessionLocal() as session:
             users = list(session.scalars(select(User)))
             rows = []
             for u in users:
-                v = self._valuate(u, list(u.holdings), rate, cache, stale=stale)
+                v = self._valuate(u, list(u.holdings), rate, prices)
                 rows.append({
                     "user_id": u.id, "username": u.username, "display_name": u.display_name,
                     "equity_try": v["totals"]["equity_try"], "return_pct": v["totals"]["return_pct"],
@@ -739,7 +883,9 @@ class PortfolioService:
 
     # ---------------------------------------------------------------- portföy kopyalama
     def copy_portfolio(self, follower_id: int, leader_id: int | None = None, ip: str | None = None) -> dict[str, Any]:
-        """Liderin varlık ağırlıklarını takipçinin nakit gücüyle orantılı olarak kopyalar (tek işlem, atomik)."""
+        """Liderin varlık ağırlıklarını takipçinin nakit gücüyle orantılı olarak kopyalar (tek işlem, atomik).
+        Fiyatlar ve kur yazma kilidinden ÖNCE ve yalnızca taze canlı kaynaktan alınır; biri alınamazsa hiçbir bacak
+        gerçekleşmez (503)."""
         if leader_id is None:
             board = self.leaderboard(limit=2)
             candidates = [r for r in board if r["user_id"] != follower_id]
@@ -749,15 +895,18 @@ class PortfolioService:
         if follower_id == leader_id:
             raise PortfolioError("Kendi portföyünüzü kopyalayamazsınız.")
 
-        rate = self._rate()
-        cache: dict[str, Decimal] = {}
+        with self.SessionLocal() as session:
+            leader_symbols = list(session.scalars(select(Holding.symbol).where(Holding.user_id == leader_id)))
+        rate = self._order_rate()
+        prices: dict[str, PriceInfo | None] = {sym: self._order_price(sym) for sym in leader_symbols}
         with self._write_tx() as session:
             # Kilit sırası sabit (küçük id önce) — kilitlenme (deadlock) önlenir
             for uid in sorted((follower_id, leader_id)):
                 self._locked_user(session, uid)
             leader = session.get(User, leader_id)
             follower = session.get(User, follower_id)
-            leader_val = self._valuate(leader, list(leader.holdings), rate, cache)
+            # Bu arada lidere yeni sembol eklendiyse o da yalnızca emir fiyatıyla değerlenir
+            leader_val = self._valuate(leader, list(leader.holdings), rate, prices, lookup=self._order_price)
             if not leader_val["holdings"]:
                 raise PortfolioError("Lider yatırımcının portföyünde kopyalanacak varlık bulunmuyor.")
 
@@ -769,7 +918,8 @@ class PortfolioService:
             for row in leader_val["holdings"]:
                 weight = _d(row["weight_pct"]) / 100
                 symbol, currency = row["symbol"], row["currency"]
-                price = cache[symbol]
+                info = prices[symbol]
+                price, as_of = info.price, info.as_of or _now()
                 target_try = capital_try * weight
                 target_local = target_try / rate if currency == "USD" else target_try
                 qty = _qty(target_local / price)
@@ -790,9 +940,10 @@ class PortfolioService:
                     qty = _qty(getattr(follower, attr) / price)
                     if qty < MIN_QTY:
                         continue
-                self._buy_locked(session, follower, symbol, qty, price, currency, note=f"Kopyalama: {leader.username}")
+                self._buy_locked(session, follower, symbol, qty, price, currency, note=f"Kopyalama: {leader.username}",
+                                 price_as_of=as_of)
                 executed.append({"symbol": symbol, "quantity": float(qty), "price": float(price), "currency": currency,
-                                 "weight_pct": row["weight_pct"]})
+                                 "weight_pct": row["weight_pct"], "price_as_of": as_of.isoformat()})
 
             if not executed:
                 raise PortfolioError("Bakiyeniz kopyalama için yeterli değil; hiçbir işlem gerçekleştirilemedi.")
@@ -800,11 +951,35 @@ class PortfolioService:
                 "message": f"{leader.display_name} adlı yatırımcının portföyü başarıyla kopyalandı ({len(executed)} varlık).",
                 "leader": {"user_id": leader.id, "username": leader.username, "display_name": leader.display_name},
                 "executed": executed,
+                "price_as_of": min(e["price_as_of"] for e in executed),
                 "balances": {"TRY": float(follower.try_balance), "USD": float(follower.usd_balance)},
             }
         total_try = sum(_d(e["quantity"]) * _d(e["price"]) * (rate if e["currency"] == "USD" else 1) for e in executed)
         self._audit_value(follower_id, "Portföy kopyalama", total_try, "TRY", rate, ip)
         return result
+
+    # ---------------------------------------------------------------- son iyi fiyat (yalnızca gösterim yedeği)
+    def save_last_price(self, symbol: str, price: float, currency: str, fetched_at: datetime) -> None:
+        """Sembolün son iyi fiyatını yazar; kayıttaki daha yeni bir fiyatın üzerine yazmaz. Hata isteği bozmaz."""
+        fetched_at = _parse_time(fetched_at)
+        try:
+            with self._write_tx(invalidate=False) as session:
+                row = session.get(LastPrice, symbol)
+                if row is None:
+                    session.add(LastPrice(symbol=symbol, price=_d(price).quantize(PRICE), currency=currency[:8],
+                                          fetched_at=fetched_at))
+                elif _parse_time(row.fetched_at) <= fetched_at:
+                    row.price, row.currency, row.fetched_at = _d(price).quantize(PRICE), currency[:8], fetched_at
+        except Exception as exc:  # eşzamanlı ilk yazma (IntegrityError) veya altyapı hatası
+            logger.info("Son fiyat yazılamadı %s: %s", symbol, exc)
+
+    def load_last_price(self, symbol: str) -> dict[str, Any] | None:
+        with self.SessionLocal() as session:
+            row = session.get(LastPrice, symbol)
+            if row is None:
+                return None
+            return {"symbol": row.symbol, "price": float(row.price), "currency": row.currency,
+                    "fetched_at": _parse_time(row.fetched_at)}
 
     # ---------------------------------------------------------------- güvenlik denetim kaydı
     def log_event(self, event: str, ip: str | None = None, user_id: int | None = None, username: str | None = None,
@@ -813,7 +988,7 @@ class PortfolioService:
         ip_hash = hash_ip(ip)
         logger.warning("GÜVENLİK %s ip=%s kullanıcı=%s %s", event, ip_hash, username or user_id or "-", detail or "")
         try:
-            with self._write_tx() as session:
+            with self._write_tx(invalidate=False) as session:
                 session.add(SecurityLog(event=event, ip_hash=ip_hash, user_id=user_id,
                                         username=(username or None) and username[:50], detail=(detail or None) and detail[:255]))
         except Exception as exc:  # pragma: no cover - altyapı hatası
@@ -855,12 +1030,18 @@ class PortfolioService:
                 "fx_rate": float(t.fx_rate) if t.fx_rate is not None else None,
                 "realized_pnl": float(t.realized_pnl) if t.realized_pnl is not None else None,
                 "note": t.note, "created_at": t.created_at.isoformat() if t.created_at else None,
+                "price_as_of": _iso_or_none(t.price_as_of),
             } for t in rows]
 
     # ---------------------------------------------------------------- emir altyapısı (broker / risk motoru)
     def quote(self, symbol: str) -> tuple[Decimal, str]:
-        """Emir öncesi fiyat ve para birimi (yalnızca TRY/USD varlıklar)."""
-        return self._price(symbol)
+        """Emir öncesi fiyat ve para birimi (yalnızca TRY/USD varlıklar; yalnızca taze canlı fiyat)."""
+        info = self._order_price(symbol)
+        return info.price, info.currency
+
+    def quote_info(self, symbol: str) -> PriceInfo:
+        """Emir öncesi fiyat, para birimi ve fiyatın alındığı an (yalnızca taze canlı fiyat)."""
+        return self._order_price(symbol)
 
     def usdtry(self) -> Decimal:
         return self._rate()
@@ -931,14 +1112,14 @@ class PortfolioService:
     def record_order(self, **fields: Any) -> int:
         """Denetim kaydı açar; `ip` verilirse yalnızca özeti saklanır."""
         ip = fields.pop("ip", None)
-        with self._write_tx() as session:
+        with self._write_tx(invalidate=False) as session:
             row = OrderAudit(ip_hash=hash_ip(ip) if ip else None, **fields)
             session.add(row)
             session.flush()
             return row.id
 
     def update_order(self, order_id: int, **fields: Any) -> None:
-        with self._write_tx() as session:
+        with self._write_tx(invalidate=False) as session:
             row = session.get(OrderAudit, order_id)
             if row is None:
                 raise PortfolioError("Emir kaydı bulunamadı.", 404)
@@ -955,6 +1136,7 @@ class PortfolioService:
             "reason": o.reason, "risk_approved": o.risk_approved, "risk_summary": o.risk_summary,
             "status": o.status, "status_label": ORDER_STATUSES.get(o.status, o.status), "result_message": o.result_message,
             "filled_quantity": num(o.filled_quantity),
+            "price_as_of": _iso_or_none(o.price_as_of),
             "created_at": o.created_at.isoformat() if o.created_at else None,
             "updated_at": o.updated_at.isoformat() if o.updated_at else None,
         }

@@ -5,12 +5,13 @@ import { Ban, Briefcase, History, Lock, Receipt, ShoppingCart } from "lucide-rea
 import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading, StaleNotice, StaleTag } from "../ui";
 import { api, errorMessage, type MessageResponse, type Quote, type Transaction } from "@/lib/api";
-import { useFetch } from "@/lib/hooks";
+import { useFetch, useReloadOnChange } from "@/lib/hooks";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
 import { dateTime, money, num, parseInput, pct, price, qty, trendClass } from "@/lib/format";
 import { CachedDataTag } from "@/components/CachedDataTag";
 import { OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
+import { FALLBACK_PRICE_NOTE, orderResultMessage, priceTime } from "@/lib/priceTime";
 
 const TRADABLE = new Set(["TRY", "USD"]);
 
@@ -63,7 +64,7 @@ function OrderTicket() {
             ? { symbol: selected.symbol, sell_all: true }
             : { symbol: selected.symbol, quantity: mode === "lot" ? value : Number(lots!.toFixed(6)) };
       const res = await api<MessageResponse>(path, { body });
-      notify(res.message, "success");
+      notify(orderResultMessage(res.message, res.price_as_of), "success");
       setText("");
       await refreshPortfolio();
     } catch (err) {
@@ -136,6 +137,7 @@ function OrderTicket() {
           <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-night/50 p-3 text-xs">
             <Line label="Tahmini lot" value={lots ? qty(lots) : "—"} />
             <Line label="Tahmini tutar" value={total ? money(total, currency) : "—"} />
+            <Line label="Fiyat zamanı" value={priceTime(q?.price_as_of) ?? "—"} />
             {side === "al" ? (
               <Line label={`Kullanılabilir ${currency}`} value={money(available, currency)} />
             ) : (
@@ -153,6 +155,7 @@ function OrderTicket() {
             )}
           </div>
           <OfflineOrderNote note={offlineNote} className="mt-2" />
+          {q?.price_stale && <p className="mt-2 text-[11px] text-amber-300">{FALLBACK_PRICE_NOTE}</p>}
           <p className="mt-2 text-[11px] text-slate-500">Emirler anlık piyasa fiyatından, en az 0,000001 lot hassasiyetle gerçekleşir.</p>
         </>
       )}
@@ -239,7 +242,8 @@ function Summary({ label, value, tone = "text-white" }: { label: string; value: 
 
 function TransactionHistory() {
   const { user, portfolioVersion } = useApp();
-  const tx = useFetch<Transaction[]>(user ? `/api/v1/users/${user.id}/transactions?limit=50&v=${portfolioVersion}` : null);
+  const tx = useFetch<Transaction[]>(user ? `/api/v1/users/${user.id}/transactions?limit=50` : null);
+  useReloadOnChange(portfolioVersion, tx.reload);
   return (
     <Card title="İşlem Geçmişi" icon={<History className="size-4 text-electric" />}>
       {tx.loading && !tx.data ? (

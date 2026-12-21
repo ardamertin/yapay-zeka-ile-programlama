@@ -16,6 +16,7 @@ import {
 import { useFetch } from "@/lib/hooks";
 import { dateTime, money, pct, qty } from "@/lib/format";
 import { dailyLossUsage, isStaleData } from "@/lib/trading";
+import { orderResultMessage } from "@/lib/priceTime";
 
 const STALE_WARNING = "Güncel durum alınamadı, gösterilen bilgi eski olabilir.";
 
@@ -391,7 +392,7 @@ function PendingOrders({ userId, onChanged }: { userId: number; onChanged: () =>
     setBusyId(orderId);
     try {
       const res = await api<MessageResponse>(`/api/v1/users/${userId}/orders/${orderId}/${action}`, { method: "POST" });
-      notify(res.message ?? (action === "approve" ? "Emir onaylandı." : "Emir reddedildi."), action === "approve" ? "success" : "info");
+      notify(orderResultMessage(res.message ?? (action === "approve" ? "Emir onaylandı." : "Emir reddedildi."), res.price_as_of), action === "approve" ? "success" : "info");
       pending.reload();
       onChanged();
       await refreshPortfolio();

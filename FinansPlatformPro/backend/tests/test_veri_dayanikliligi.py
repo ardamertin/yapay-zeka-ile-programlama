@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from backend.core.cache import FailureBackoff
+from backend import main
 from backend.services import market_data
 from backend.services.market_data import PROVIDER_UNAVAILABLE_MESSAGE, ProviderUnavailableError, SymbolNotFoundError
 from backend.services.portfolio_db import PortfolioService
@@ -199,6 +200,7 @@ def test_leaderboard_and_portfolio_api_flag_stale(client, monkeypatch):  # noqa:
     assert board["stale_symbols"] == [] and board["rankings"][0]["price_stale"] is False
 
     market_data.clear_cache()
+    main.app.state.portfolio._invalidate_leaderboard()  # lig önbelleği (LEADERBOARD_CACHE_TTL) atlanır
     original = market_data._download
 
     def nvda_down(symbol, period, interval):
