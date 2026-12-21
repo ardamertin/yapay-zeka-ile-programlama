@@ -13,10 +13,11 @@ STATUS_REJECTED = "REDDEDILDI"
 
 
 class BrokerError(Exception):
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, retry_after: int | None = None):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.retry_after = retry_after  # 503'te `Retry-After` başlığı (sn)
 
 
 @dataclass(frozen=True)

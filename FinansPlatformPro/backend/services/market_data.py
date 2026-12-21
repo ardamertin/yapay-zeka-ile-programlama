@@ -6,9 +6,11 @@ import math
 import os
 import re
 import threading
+import time
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from datetime import datetime, timezone
+from typing import Any, Callable, Protocol
 
 import httpx
 import numpy as np
@@ -17,8 +19,8 @@ from cachetools import TTLCache
 
 from concurrent.futures import TimeoutError as FutureTimeout
 
-from backend.core.cache import FailureBackoff, SWRCache, submit_io
-from backend.core.config import settings
+from backend.core.cache import FailureBackoff, SWRCache, submit_background, submit_io
+from backend.core.config import ORDER_PRICE_UNAVAILABLE, settings
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +144,21 @@ class ProviderUnavailableError(MarketDataError):
         self.reason = reason
 
 
+class OrderPriceUnavailableError(MarketDataError):
+    """Emir için yeterince taze fiyat yok (yaş > MAX_ORDER_PRICE_AGE ve yenileme başarısız)."""
+
+    def __init__(self, retry_after: float):
+        super().__init__(ORDER_PRICE_UNAVAILABLE, 503, max(1, math.ceil(retry_after)))
+
+
+class PriceStore(Protocol):
+    """Son iyi fiyatın kalıcı deposu (yalnızca gösterim yedeği; emir fiyatı olarak asla kullanılmaz)."""
+
+    def save_last_price(self, symbol: str, price: float, currency: str, fetched_at: datetime) -> None: ...
+
+    def load_last_price(self, symbol: str) -> dict[str, Any] | None: ...
+
+
 # --------------------------------------------------------------------------- önbellek
 _lock = threading.RLock()
 # Fiyat verisi: bayatsa eski veri anında döner, yenileme arka planda yapılır (stale-while-revalidate)
@@ -161,6 +178,16 @@ BASE_DAILY_PERIOD = "2y"
 _SLICEABLE_PERIODS = {"5d", "1mo", "3mo", "6mo", "1y", "ytd"}
 _slice_memo: dict[tuple, tuple[int, pd.DataFrame]] = {}  # API limiti / ağ hatasında son başarılı veri
 _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="piyasa")
+# Kalıcı son fiyat deposu (uygulama açılışında portföy servisi bağlanır) ve sembol başına son yazma anı (monotonic)
+_price_store: PriceStore | None = None
+_persisted_at: dict[str, float] = {}
+
+
+def set_price_store(store: PriceStore | None) -> None:
+    global _price_store
+    with _lock:
+        _price_store = store
+        _persisted_at.clear()
 
 
 def clear_cache() -> None:
@@ -171,6 +198,17 @@ def clear_cache() -> None:
         _search_cache.clear()
         _stale_history.clear()
         _failures.clear()
+        _persisted_at.clear()
+
+
+def _stamp(df: pd.DataFrame) -> pd.DataFrame:
+    """Verinin sağlayıcıdan alındığı an (son mum zamanı değil: piyasa kapalıyken son mum eski olabilir)."""
+    df.attrs["fetched_at"] = time.time()
+    return df
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat()
 
 
 # --------------------------------------------------------------------------- yardımcılar
@@ -371,6 +409,9 @@ def _gram_altin_history(period: str, interval: str) -> pd.DataFrame:
     out["Volume"] = gold["Volume"]
     out = out.dropna(subset=["Close"])
     out.attrs["currency"] = "TRY"
+    stamps = [t for t in (gold.attrs.get("fetched_at"), usdtry.attrs.get("fetched_at")) if t is not None]
+    if stamps:  # bileşenlerden eski olanın zamanı
+        out.attrs["fetched_at"] = min(stamps)
     return out
 
 
@@ -428,16 +469,23 @@ def prime(symbol: str = "USDTRY=X", timeout: float = 30.0) -> bool:
     """Veri sağlayıcısının ilk isteği (oturum çerezi kurulumu) birkaç saniye sürebilir. Önyükleme bunu tek ve
     uzun süreli bir istekle yapar; sonraki istekler hızlı olur. Kullanıcı istekleri bu süreyi beklemez."""
     key = (symbol, BASE_DAILY_PERIOD, "1d")
-    try:
+
+    def load() -> pd.DataFrame:
         df = _clean_frame(_fetch_raw(symbol, BASE_DAILY_PERIOD, "1d", key, timeout=timeout))
+        if df.empty:
+            raise ProviderUnavailableError("network", settings.market_error_ttl)
+        _stamp(df)
+        with _lock:
+            _stale_history[key] = df
+        return df
+
+    # Aynı anahtar (tek önbellek kaydı) üzerinden: hazırlık sürerken gelen kullanıcı isteği ikinci indirme başlatmaz,
+    # süren indirmeyi bekler.
+    try:
+        _history_cache.get(key, load)
     except Exception as exc:
         logger.warning("Veri sağlayıcısı hazırlığı başarısız: %s", exc)
         return False
-    if df.empty:
-        return False
-    _history_cache.set(key, df)
-    with _lock:
-        _stale_history[key] = df
     return True
 
 
@@ -454,6 +502,7 @@ def _store_late_result(future, key: tuple) -> None:
         _failures.record(symbol, _failure_kind(symbol, "not_found"))
         return
     _failures.reset(symbol)
+    _stamp(df)
     _history_cache.set(key, df)
     with _lock:
         _stale_history[key] = df
@@ -514,7 +563,7 @@ def _download_guarded(symbol: str, period: str, interval: str, key: tuple) -> pd
     else:
         if not df.empty:
             _failures.reset(symbol)
-            return df
+            return _stamp(df)
         kind = _failure_kind(symbol, "not_found")
     logger.warning("Veri çekilemedi %s (%s)", symbol, kind)
     raise _failure_error(symbol, kind, _failures.record(symbol, kind))
@@ -610,6 +659,7 @@ def _quote_from_frame(symbol: str, df: pd.DataFrame) -> dict[str, Any]:
     prev = float(df["Close"].iloc[-2]) if len(df) > 1 else last
     change = last - prev
     info = asset_info(symbol)
+    fetched_at = _iso(df.attrs.get("fetched_at") or time.time())
     return {
         "symbol": symbol,
         "name": info["name"],
@@ -619,13 +669,120 @@ def _quote_from_frame(symbol: str, df: pd.DataFrame) -> dict[str, Any]:
         "previous_close": _num(prev),
         "change": _num(change),
         "change_pct": _num((change / prev * 100) if prev else 0.0, 4),
-        "updated_at": df.index[-1].isoformat(),
+        "updated_at": df.index[-1].isoformat(),  # son mum zamanı
+        "fetched_at": fetched_at,  # verinin sağlayıcıdan alındığı an
+        "price_as_of": fetched_at,
+        "price_stale": False,
     }
 
 
+def _with_age(quote: dict[str, Any]) -> dict[str, Any]:
+    """Önbellekteki fiyatın yaşı her istekte yeniden hesaplanır."""
+    fetched = datetime.fromisoformat(quote["fetched_at"])
+    age = max(0.0, (datetime.now(timezone.utc) - fetched).total_seconds())
+    return {**quote, "price_age_seconds": round(age, 1)}
+
+
+def _persist(quote: dict[str, Any]) -> None:
+    """Başarılı fiyat sembol başına en fazla LAST_PRICE_PERSIST_INTERVAL'de bir kalıcı depoya (arka planda) yazılır."""
+    store, symbol, now = _price_store, quote["symbol"], time.monotonic()
+    if store is None:
+        return
+    with _lock:
+        last = _persisted_at.get(symbol)
+        if last is not None and now - last < settings.last_price_persist_interval:
+            return
+        _persisted_at[symbol] = now
+    submit_background(store.save_last_price, symbol, float(quote["price"]), quote["currency"],
+                      datetime.fromisoformat(quote["fetched_at"]))
+
+
+def _compute_quote(symbol: str) -> dict[str, Any]:
+    quote = _quote_from_frame(symbol, get_history(symbol, "5d", "1d"))
+    _persist(quote)
+    return quote
+
+
+def _persisted_quote(symbol: str) -> dict[str, Any] | None:
+    """Bellekte veri yokken (ör. yeniden başlatma) canlı veri alınamazsa son kayıtlı fiyat — YALNIZCA gösterim için."""
+    store = _price_store
+    if store is None:
+        return None
+    try:
+        row = store.load_last_price(symbol)
+    except Exception as exc:  # pragma: no cover - altyapı hatası
+        logger.warning("Son kayıtlı fiyat okunamadı %s: %s", symbol, exc)
+        return None
+    if not row:
+        return None
+    fetched_at = row["fetched_at"]
+    if fetched_at.tzinfo is None:
+        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+    info = asset_info(symbol)
+    as_of = fetched_at.isoformat()
+    return _with_age({
+        "symbol": symbol, "name": info["name"], "category": info["category_label"],
+        "currency": row["currency"], "price": _num(float(row["price"])),
+        "previous_close": None, "change": None, "change_pct": None,
+        "updated_at": as_of, "fetched_at": as_of, "price_as_of": as_of, "price_stale": True,
+    })
+
+
 def get_quote(symbol: str) -> dict[str, Any]:
+    """Gösterim fiyatı: canlı/önbellek; ikisi de yoksa son kayıtlı fiyat (`price_stale: true`)."""
     symbol = normalize_symbol(symbol)
-    return _quote_cache.get(symbol, lambda: _quote_from_frame(symbol, get_history(symbol, "5d", "1d")))
+    try:
+        quote = _quote_cache.get(symbol, lambda: _compute_quote(symbol))
+    except ProviderUnavailableError:
+        fallback = _persisted_quote(symbol)
+        if fallback is None:
+            raise
+        return fallback
+    return _with_age(quote)
+
+
+def _refresh_base(symbol: str) -> pd.DataFrame:
+    """Önbellekleri atlayıp günlük taban veriyi sağlayıcıdan yeniden çeker (geri çekilme penceresine uyar)."""
+    key = (symbol, BASE_DAILY_PERIOD, "1d")
+    if symbol == GRAM_ALTIN:
+        for component in ("GC=F", "USDTRY=X"):
+            _refresh_base(component)
+        df = _gram_altin_history(BASE_DAILY_PERIOD, "1d")
+        if df.empty:
+            raise ProviderUnavailableError("network", settings.market_error_ttl)
+    else:
+        df = _download_guarded(symbol, BASE_DAILY_PERIOD, "1d", key)
+    _history_cache.set(key, df)
+    with _lock:
+        _stale_history[key] = df
+    return df
+
+
+def get_order_quote(symbol: str) -> dict[str, Any]:
+    """Emir fiyatı: yaşı MAX_ORDER_PRICE_AGE'i aşmayan canlı fiyat. Kalıcı yedek fiyat ASLA kullanılmaz.
+    Önbellekteki fiyat eskiyse önce taze fiyat çekilir; olmazsa 503 + Retry-After."""
+    symbol = normalize_symbol(symbol)
+    max_age = settings.max_order_price_age
+    try:
+        quote = _with_age(_quote_cache.get(symbol, lambda: _compute_quote(symbol)))
+        if quote["price_age_seconds"] <= max_age:
+            return quote
+    except ProviderUnavailableError:
+        pass
+    try:
+        base = _refresh_base(symbol)
+    except ProviderUnavailableError as exc:
+        raise OrderPriceUnavailableError(exc.retry_after or settings.market_error_ttl) from None
+    sliced = _slice_period(base, "5d")
+    _history_cache.set((symbol, "5d", "1d"), sliced)
+    fresh = _quote_from_frame(symbol, sliced)
+    _quote_cache.set(symbol, fresh)
+    _persist(fresh)
+    quote = _with_age(fresh)
+    if quote["price_age_seconds"] > max_age:  # sağlayıcı yanıt vermedi, elde yalnızca eski veri var
+        blocked = _failures.active(symbol)
+        raise OrderPriceUnavailableError(blocked[1] if blocked else settings.market_error_ttl)
+    return quote
 
 
 def get_quotes(symbols: list[str]) -> list[dict[str, Any]]:

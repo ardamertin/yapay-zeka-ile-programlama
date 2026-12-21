@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "./api";
 import { readCache, writeCache } from "./cache";
 import { readPalette, type ChartPalette } from "./theme";
@@ -27,6 +27,21 @@ export function useThemePalette(): ChartPalette | null {
     return () => observer.disconnect();
   }, []);
   return palette;
+}
+
+/**
+ * `value` değişince (ilk değer hariç) `reload` çağrılır. Yolu sorgu parametresiyle değiştirmek yerine kullanılır:
+ * aynı URL tarayıcının ön kontrol (OPTIONS) önbelleğinden ve `sessionStorage` kaydından yararlanır.
+ */
+export function useReloadOnChange(value: unknown, reload: () => void): void {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    reload();
+  }, [value, reload]);
 }
 
 export interface FetchState<T> {

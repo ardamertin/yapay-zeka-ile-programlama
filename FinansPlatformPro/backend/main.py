@@ -44,13 +44,31 @@ logger = logging.getLogger(APP_NAME)
 
 
 # --------------------------------------------------------------------------- bağımlılıklar
-def market_price_provider(symbol: str) -> tuple[float, str]:
-    quote = market_data.get_quote(symbol)
-    return float(quote["price"]), quote["currency"]
+def _price_tuple(quote: dict[str, Any]) -> tuple[float, str, dict[str, Any]]:
+    return float(quote["price"]), quote["currency"], {"as_of": quote.get("price_as_of"), "stale": bool(quote.get("price_stale"))}
+
+
+def market_price_provider(symbol: str) -> tuple[float, str, dict[str, Any]]:
+    """Gösterim fiyatı: canlı veri yoksa son kayıtlı fiyat (`stale`) dönebilir."""
+    return _price_tuple(market_data.get_quote(symbol))
+
+
+def market_order_price_provider(symbol: str) -> tuple[float, str, dict[str, Any]]:
+    """Emir/kopyalama fiyatı: yalnızca yaşı MAX_ORDER_PRICE_AGE'i aşmayan canlı fiyat."""
+    return _price_tuple(market_data.get_order_quote(symbol))
+
+
+def market_order_usdtry() -> tuple[float, dict[str, Any]]:
+    quote = market_data.get_order_quote("USDTRY=X")
+    return float(quote["price"]), {"as_of": quote.get("price_as_of"), "stale": bool(quote.get("price_stale"))}
 
 
 def create_portfolio_service(database_url: str | None = None) -> PortfolioService:
-    return PortfolioService(database_url or settings.database_url, market_price_provider, market_data.get_usdtry, market_data.get_eurtry)
+    svc = PortfolioService(database_url or settings.database_url, market_price_provider, market_data.get_usdtry,
+                           market_data.get_eurtry, order_price_provider=market_order_price_provider,
+                           order_fx_provider=market_order_usdtry)
+    market_data.set_price_store(svc)  # son iyi fiyat veritabanında saklanır (yeniden başlatma sonrası gösterim yedeği)
+    return svc
 
 
 @asynccontextmanager
@@ -214,7 +232,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "WWW-Authenticate"],
-    max_age=600,
+    max_age=7200,  # ön kontrol (OPTIONS) yanıtı tarayıcıda 2 saat saklanır (Chrome üst sınırı); tekrar eden OPTIONS azalır
 )
 # En dışta: hız sınırı ve denetim kaydı X-Forwarded-For'un sağdan çözülmüş (sahtelenemeyen) değerini görür.
 app.add_middleware(ClientIPMiddleware, trusted_hops=settings.trusted_proxy_hops)

@@ -84,8 +84,15 @@ export interface Quote {
   price?: number;
   previous_close?: number;
   change?: number;
-  change_pct?: number;
+  change_pct?: number | null;
+  /** Son mum zamanı (piyasa kapalıyken eski olabilir). */
   updated_at?: string;
+  /** Verinin sağlayıcıdan alındığı an ve yaşı (sn). */
+  fetched_at?: string;
+  price_age_seconds?: number;
+  price_as_of?: string;
+  /** Canlı veri alınamadı; son kayıtlı fiyat (yalnızca gösterim, emirde kullanılmaz). */
+  price_stale?: boolean;
   error?: string;
 }
 
@@ -262,6 +269,8 @@ export interface Holding {
   weight_pct: number;
   /** Güncel fiyat alınamadı; değer son bilinen veya maliyet fiyatıyla hesaplandı. */
   price_stale?: boolean;
+  /** Fiyatın alındığı an; maliyetle değerlendiyse null. */
+  price_as_of?: string | null;
 }
 export interface Portfolio {
   user: User;
@@ -295,6 +304,8 @@ export interface Transaction {
   realized_pnl: number | null;
   note: string | null;
   created_at: string | null;
+  /** Emirde kullanılan fiyatın sağlayıcıdan alındığı an. */
+  price_as_of?: string | null;
 }
 export interface Ranking {
   rank: number;
@@ -337,6 +348,8 @@ export interface Optimization {
 export interface MessageResponse {
   message: string;
   balances?: Balances;
+  /** Alım-satım/kopyalama: kullanılan fiyatın sağlayıcıdan alındığı an. */
+  price_as_of?: string;
 }
 
 // ------------------------------------------------------------------ emir altyapısı (İşlem Merkezi)
@@ -395,6 +408,7 @@ export interface OrderRecord {
   status_label: string;
   result_message: string | null;
   filled_quantity: number | null;
+  price_as_of?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
