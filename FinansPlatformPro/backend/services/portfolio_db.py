@@ -104,6 +104,8 @@ class User(Base):
     kill_switch: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     # Profil fotoğrafı: sunucuda yeniden kodlanmış 256x256 WebP data URI'si (en fazla ~40 KB) veya NULL
     avatar_image: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    # Oturum belirteci sürümü (NULL → 0): şifre değişince artar, eski sürümlü belirteçler geçersizleşir
+    token_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     holdings: Mapped[list["Holding"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -221,7 +223,12 @@ _DUMMY_HASH = hash_password("Zamanlama-Esitleme-1", iterations=1000)  # olmayan 
 # Yeni tablolar (order_audit, system_flags) Base.metadata.create_all ile eski veritabanlarında da oluşturulur.
 _ADDED_COLUMNS = {"users": {"pin_hash": "VARCHAR(255)", "credential_kind": "VARCHAR(10)",
                             "automation_level": "VARCHAR(10)", "kill_switch": "BOOLEAN",
-                            "avatar_image": "TEXT"}}
+                            "avatar_image": "TEXT", "token_version": "INTEGER"}}
+
+# Belirteç sürümü önbelleği (sn): her istekte veritabanına gidilmez. Şifre bu süreçte değişirse önbellek anında
+# güncellenir; birden çok süreç/örnek varsa diğerleri eski belirteci en fazla bu süre kadar daha kabul eder.
+TOKEN_VERSION_CACHE_SECONDS = 30.0
+PASSWORD_CHANGED_CONCURRENTLY = "Şifreniz bu sırada başka bir oturumda değiştirildi. Lütfen yeniden giriş yapın."
 
 
 def engine_options(url: str) -> dict[str, Any]:
@@ -260,6 +267,7 @@ class PortfolioService:
         self.fx_provider = fx_provider
         self.eur_provider = eur_provider
         self._failed_logins: dict[str, list[float]] = {}
+        self._token_versions: dict[int, tuple[int, float]] = {}
         self._login_lock = threading.Lock()
         # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
         # PostgreSQL'de satır kilitleri (FOR UPDATE) eşzamanlılığı korur; ek süreç kilidi gerekmez.
@@ -422,33 +430,54 @@ class PortfolioService:
 
     def set_password(self, user_id: int, password: str, current_password: str | None = None,
                      ip: str | None = None) -> dict[str, Any]:
-        """Şifre belirler/değiştirir. Mevcut bir kimlik bilgisi (şifre veya eski PIN) varsa önce o doğrulanır."""
+        """Şifre belirler/değiştirir. Mevcut bir kimlik bilgisi (şifre veya eski PIN) varsa önce o doğrulanır.
+        Maliyet sırası: ucuz denetimler → hesap kilidi → mevcut şifre (tek PBKDF2) → yeni özet. Hatalı denemede yeni
+        özet hiç hesaplanmaz ve yazma kilidi tutulmaz. Başarıda belirteç sürümü artar; eski oturumlar geçersizleşir."""
         with self.SessionLocal() as session:
             user = session.get(User, user_id)
             if user is None:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
-            username = user.username
+            username, verified_hash = user.username, user.pin_hash
         problem = password_problem(password, username)
         if problem:
             raise PortfolioError(problem, 422)
-        new_hash = hash_password(password)
-        try:
-            return self._set_password_tx(user_id, new_hash, current_password)
-        except PortfolioError as exc:
-            if exc.status_code == 401:
+        if verified_hash:
+            self._check_lock(username)
+            if not current_password or not verify_password(current_password, verified_hash):
                 self._record_failure(username, ip, user_id)
-            raise
-
-    def _set_password_tx(self, user_id: int, new_hash: str, current_password: str | None) -> dict[str, Any]:
+                raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
+        new_hash = hash_password(password)
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
-            if user.pin_hash:
-                self._check_lock(user.username)
-                if not current_password or not verify_password(current_password, user.pin_hash):
-                    raise PortfolioError("Mevcut şifre (veya eski PIN) hatalı.", 401)
+            if user.pin_hash != verified_hash:  # doğrulama ile yazma arasında başka bir istek şifreyi değiştirdi
+                raise PortfolioError(PASSWORD_CHANGED_CONCURRENTLY, 409)
             user.pin_hash = new_hash
             user.credential_kind = "password"
-            return self._user_dict(user, include_image=True)
+            user.token_version = (user.token_version or 0) + 1
+            version = user.token_version
+            data = self._user_dict(user, include_image=True)
+        with self._login_lock:
+            self._failed_logins.pop(username, None)
+            self._token_versions[user_id] = (version, time.monotonic())
+        return data
+
+    def token_version(self, user_id: int) -> int | None:
+        """Kullanıcının geçerli belirteç sürümü (kullanıcı yoksa None). Kısa süreli bellek önbelleğiyle okunur."""
+        now = time.monotonic()
+        with self._login_lock:
+            cached = self._token_versions.get(user_id)
+        if cached and now - cached[1] < TOKEN_VERSION_CACHE_SECONDS:
+            return cached[0]
+        with self.SessionLocal() as session:
+            row = session.execute(select(User.token_version).where(User.id == user_id)).first()
+        if row is None:
+            return None
+        version = row[0] or 0
+        with self._login_lock:
+            if len(self._token_versions) > 50_000:
+                self._token_versions.clear()
+            self._token_versions[user_id] = (version, now)
+        return version
 
     def credential_status(self, user_id: int) -> str | None:
         """None: kullanıcı yok, "password": güçlü şifreli hesap, "legacy": eski PIN'li veya kimlik bilgisiz hesap."""
@@ -632,14 +661,17 @@ class PortfolioService:
 
     # ---------------------------------------------------------------- değerleme
     def _valuate(self, user: User, holdings: list[Holding], rate: Decimal, price_cache: dict[str, Decimal],
-                 eur_rate: Decimal | None = None) -> dict[str, Any]:
+                 eur_rate: Decimal | None = None, stale: set[str] | None = None) -> dict[str, Any]:
+        """`stale`: fiyatı alınamayan semboller (paylaşılan önbellekle birlikte taşınır)."""
+        stale = set() if stale is None else stale
         rows, holdings_try = [], Decimal(0)
         for h in holdings:
             if h.symbol not in price_cache:
                 try:
                     price_cache[h.symbol] = self._price(h.symbol)[0]
                 except Exception:
-                    price_cache[h.symbol] = h.avg_cost  # fiyat alınamazsa maliyetle değerlenir
+                    price_cache[h.symbol] = h.avg_cost  # fiyat alınamazsa maliyetle değerlenir (price_stale işaretli)
+                    stale.add(h.symbol)
             price = price_cache[h.symbol]
             value = h.quantity * price
             cost = h.quantity * h.avg_cost
@@ -650,6 +682,7 @@ class PortfolioService:
                 "avg_cost": float(h.avg_cost), "price": float(price), "market_value": float(_money(value)),
                 "market_value_try": float(_money(value_try)), "unrealized_pnl": float(_money(value - cost)),
                 "unrealized_pnl_pct": float(((price / h.avg_cost - 1) * 100).quantize(MONEY)) if h.avg_cost else 0.0,
+                "price_stale": h.symbol in stale,
             })
         cash_try = user.try_balance + user.usd_balance * rate
         equity_try = cash_try + holdings_try
@@ -661,6 +694,7 @@ class PortfolioService:
             "fx_rate": float(rate),
             "eur_rate": float(eur_rate) if eur_rate is not None else None,
             "holdings": rows,
+            "stale_symbols": sorted({row["symbol"] for row in rows if row["price_stale"]}),
             "totals": {
                 "cash_try": float(_money(cash_try)),
                 "holdings_try": float(_money(holdings_try)),
@@ -683,16 +717,19 @@ class PortfolioService:
     def leaderboard(self, limit: int = 20) -> list[dict[str, Any]]:
         rate = self._rate()
         cache: dict[str, Decimal] = {}
+        stale: set[str] = set()
         with self.SessionLocal() as session:
             users = list(session.scalars(select(User)))
             rows = []
             for u in users:
-                v = self._valuate(u, list(u.holdings), rate, cache)
+                v = self._valuate(u, list(u.holdings), rate, cache, stale=stale)
                 rows.append({
                     "user_id": u.id, "username": u.username, "display_name": u.display_name,
                     "equity_try": v["totals"]["equity_try"], "return_pct": v["totals"]["return_pct"],
                     "holding_count": len(v["holdings"]),
                     "has_avatar_image": bool(u.avatar_image),
+                    "price_stale": bool(v["stale_symbols"]),
+                    "stale_symbols": v["stale_symbols"],
                 })
         rows.sort(key=lambda r: (-r["return_pct"], r["user_id"]))
         for i, r in enumerate(rows[:limit], start=1):

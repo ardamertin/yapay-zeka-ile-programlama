@@ -14,7 +14,7 @@ def thyao():
 def test_turkish_number_format():
     assert ai_engine.tr_number(1234567.891) == "1.234.567,89"
     assert ai_engine.tr_pct(4.25) == "%4,25"
-    assert ai_engine.tr_pct(-3.1) == "-%3,10"
+    assert ai_engine.tr_pct(-3.1) == "\u2212%3,10" and ai_engine.tr_pct(-0.001) == "%0,00"
     assert ai_engine.tr_pct(1.2, signed=True) == "+%1,20"
 
 
@@ -111,3 +111,32 @@ def test_markowitz_validation():
         ai_engine.optimize_portfolio(prices, 0)
     with pytest.raises(AIEngineError, match="risk profili"):
         ai_engine.optimize_portfolio(prices, 1000, "asiri")
+
+
+@pytest.mark.parametrize("value, expected", [
+    (73.4, "%73,4'ünde"), (40.0, "%40,0'ında"), (55.5, "%55,5'inde"), (61.2, "%61,2'sinde"), (100.0, "%100,0'ında"),
+    (36.9, "%36,9'unda"), (50.6, "%50,6'sında"), (12.3, "%12,3'ünde"),
+])
+def test_tr_pct_locative_follows_spoken_number(value, expected):
+    assert ai_engine.tr_pct_locative(value, 1) == expected
+
+
+@pytest.mark.parametrize("value, expected", [
+    (73, "%73'ünde"), (40, "%40'ında"), (100, "%100'ünde"), (9, "%9'unda"), (60, "%60'ında"), (2, "%2'sinde"),
+])
+def test_tr_pct_locative_integers(value, expected):
+    assert ai_engine.tr_pct_locative(value, 0) == expected
+
+
+def test_forecast_summary_speaks_of_simulated_scenarios_not_probability(thyao):
+    res = ai_engine.forecast(thyao, horizon=30, seed=1)
+    share = ai_engine.tr_pct_locative(res["probability_up_pct"], 1)
+    assert f"simüle edilen senaryoların {share} yükseliş var" in res["summary"]
+    assert "olasılığı" not in res["summary"] and "beklenen eğilim" not in res["summary"]
+
+
+def test_explain_summary_uses_signal_strength_not_confidence(thyao):
+    res = ai_engine.explain_decision(thyao, "TRY")
+    strength = int(res["confidence_pct"] + 0.5)
+    assert res["summary"].startswith(f"Model {res['decision']} sinyali verdi; sinyal gücü {strength}/100 (olasılık değildir).")
+    assert "güvenle" not in res["summary"] and "kararı üretti" not in res["summary"]

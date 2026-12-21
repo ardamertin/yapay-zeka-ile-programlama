@@ -3,10 +3,14 @@
 import { useEffect, useState } from "react";
 import { Ban, Briefcase, History, Lock, Receipt, ShoppingCart } from "lucide-react";
 import { useApp } from "../AppContext";
-import { Card, Empty, ErrorNote, Loading } from "../ui";
+import { Card, Empty, ErrorNote, Loading, StaleNotice, StaleTag } from "../ui";
 import { api, errorMessage, type MessageResponse, type Quote, type Transaction } from "@/lib/api";
 import { useFetch } from "@/lib/hooks";
+import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
 import { dateTime, money, num, parseInput, pct, price, qty, trendClass } from "@/lib/format";
+import { CachedDataTag } from "@/components/CachedDataTag";
+import { OfflineOrderNote } from "@/components/CachedDataTag";
+import { offlineOrderNote } from "@/lib/dataStatus";
 
 const TRADABLE = new Set(["TRY", "USD"]);
 
@@ -24,7 +28,8 @@ export function TradingDesk() {
 }
 
 function OrderTicket() {
-  const { user, portfolio, selected, notify, refreshPortfolio } = useApp();
+  const { user, portfolio, selected, notify, refreshPortfolio, backendOnline } = useApp();
+  const offlineNote = offlineOrderNote(backendOnline);
   const [side, setSide] = useState<"al" | "sat">("al");
   const [mode, setMode] = useState<"lot" | "tutar">("lot");
   const [text, setText] = useState("");
@@ -69,7 +74,7 @@ function OrderTicket() {
   }
 
   return (
-    <Card title="Emir Girişi" icon={<ShoppingCart className="size-4 text-electric" />}>
+    <Card title="Emir Girişi" icon={<ShoppingCart className="size-4 text-electric" />} badge={<CachedDataTag state={quote} />}>
       <div className="mb-3 rounded-xl border border-line bg-night/50 p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -105,16 +110,16 @@ function OrderTicket() {
       ) : (
         <>
           <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg border border-line bg-night/60 p-1 text-sm font-semibold">
-            <button onClick={() => setSide("al")} className={`rounded-md py-1.5 transition ${side === "al" ? "bg-emerald text-on-signal" : "text-slate-400 hover:text-white"}`}>
+            <button onClick={() => setSide("al")} aria-pressed={side === "al"} className={`min-h-10 rounded-md py-1.5 transition lg:min-h-0 ${side === "al" ? "bg-emerald text-on-signal" : "text-slate-400 hover:text-white"}`}>
               Al
             </button>
-            <button onClick={() => setSide("sat")} className={`rounded-md py-1.5 transition ${side === "sat" ? "bg-coral text-on-signal" : "text-slate-400 hover:text-white"}`}>
+            <button onClick={() => setSide("sat")} aria-pressed={side === "sat"} className={`min-h-10 rounded-md py-1.5 transition lg:min-h-0 ${side === "sat" ? "bg-coral text-on-signal" : "text-slate-400 hover:text-white"}`}>
               Sat
             </button>
           </div>
           <div className="mb-2 flex gap-3 text-xs">
             {(["lot", "tutar"] as const).map((m) => (
-              <label key={m} className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+              <label key={m} className="flex cursor-pointer items-center gap-1.5 text-slate-300 max-lg:min-h-10">
                 <input type="radio" className="accent-electric" checked={mode === m} onChange={() => setMode(m)} />
                 {m === "lot" ? "Lot miktarı (kesirli)" : `Tutar (${currency})`}
               </label>
@@ -123,6 +128,7 @@ function OrderTicket() {
           <input
             className="input font-mono"
             inputMode="decimal"
+            aria-label={mode === "lot" ? "Lot miktarı" : `Tutar (${currency})`}
             placeholder={mode === "lot" ? "ör. 0,25" : "ör. 5.000"}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -137,15 +143,16 @@ function OrderTicket() {
             )}
           </div>
           <div className="mt-3 flex gap-2">
-            <button className={`${side === "al" ? "btn-buy" : "btn-sell"} flex-1`} disabled={busy} onClick={() => submit(false)}>
+            <button className={`${side === "al" ? "btn-buy" : "btn-sell"} flex-1`} disabled={busy || !backendOnline} onClick={() => submit(false)}>
               {busy ? "İşleniyor…" : side === "al" ? "Alış Emri Ver" : "Satış Emri Ver"}
             </button>
             {side === "sat" && holding && (
-              <button className="btn-ghost" disabled={busy} onClick={() => submit(true)}>
+              <button className="btn-ghost" disabled={busy || !backendOnline} onClick={() => submit(true)}>
                 Tümünü Sat
               </button>
             )}
           </div>
+          <OfflineOrderNote note={offlineNote} className="mt-2" />
           <p className="mt-2 text-[11px] text-slate-500">Emirler anlık piyasa fiyatından, en az 0,000001 lot hassasiyetle gerçekleşir.</p>
         </>
       )}
@@ -174,6 +181,7 @@ function Positions() {
         <Empty text="Henüz açık pozisyonunuz yok. İlk alım emrinizi vererek başlayabilirsiniz." icon={<Briefcase className="size-5" />} />
       ) : (
         <div className="overflow-x-auto">
+          <StaleNotice text={stalePriceWarning(portfolio.stale_symbols)} />
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="table-head">
@@ -195,7 +203,10 @@ function Positions() {
                   </td>
                   <td className="py-2.5 pr-2 text-right text-slate-300">{qty(h.quantity)}</td>
                   <td className="py-2.5 pr-2 text-right text-slate-300">{price(h.avg_cost)}</td>
-                  <td className="py-2.5 pr-2 text-right text-slate-200">{price(h.price)}</td>
+                  <td className="py-2.5 pr-2 text-right text-slate-200">
+                    {price(h.price)}
+                    {isPriceStale(h) && <StaleTag label={STALE_PRICE_TAG} title={STALE_PRICE_TAG_TITLE} />}
+                  </td>
                   <td className="py-2.5 pr-2 text-right text-slate-200">{money(h.market_value, h.currency)}</td>
                   <td className={`py-2.5 pr-2 text-right ${trendClass(h.unrealized_pnl)}`}>
                     {money(h.unrealized_pnl, h.currency)}

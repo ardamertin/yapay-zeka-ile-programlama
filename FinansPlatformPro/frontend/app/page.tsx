@@ -20,9 +20,11 @@ import { TradingCenter } from "@/components/modules/TradingCenter";
 import { BacktestPanel } from "@/components/modules/BacktestPanel";
 import { ModelKarnesi } from "@/components/modules/ModelKarnesi";
 import { OPEN_MODULE_EVENT } from "@/lib/navigation";
+import { DATA_DELAY_NOTE, SERVER_CONNECTED, SERVER_CONNECTED_SHORT } from "@/lib/signalText";
+import { tabScrollLeft } from "@/lib/dataStatus";
 
 const MODULES = [
-  { id: "terminal", label: "Canlı Piyasa", hint: "TradingView Terminal", icon: CandlestickChart },
+  { id: "terminal", label: "Canlı Piyasa", hint: "Grafik Terminali", icon: CandlestickChart },
   { id: "radar", label: "Isı Haritası", hint: "Deneysel Sinyal Radarı", icon: LayoutGrid },
   { id: "trade", label: "Alım-Satım", hint: "Çift Kasa Portföyü", icon: Wallet },
   { id: "trading-center", label: "İşlem Merkezi", hint: "Otomasyon · Acil Durdur · Onaylar", icon: Siren },
@@ -52,6 +54,8 @@ function Dashboard() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const symbolApplied = useRef(false);
+  const tabStrip = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Partial<Record<ModuleId, HTMLButtonElement | null>>>({});
 
   const pageParam = searchParams.get("page");
   const [active, setActive] = useState<ModuleId>(
@@ -78,6 +82,16 @@ function Dashboard() {
     window.addEventListener(OPEN_MODULE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_MODULE_EVENT, onOpen);
   }, []);
+
+  // Mobil/tabletteki yatay sekme şeridinde seçili sekme görünür alana kaydırılır (masaüstünde şerit taşmaz, kaydırma olmaz).
+  useEffect(() => {
+    const view = tabStrip.current;
+    const tab = tabRefs.current[active];
+    if (!view || !tab) return;
+    const offsetLeft = tab.getBoundingClientRect().left - view.getBoundingClientRect().left + view.scrollLeft;
+    const left = tabScrollLeft(view, { offsetLeft, width: tab.offsetWidth });
+    if (left !== view.scrollLeft) view.scrollTo({ left, behavior: "smooth" });
+  }, [active]);
 
   // Aktif modül ya da seçili varlık değiştiğinde adres çubuğu güncellenir (geçmişe yeni girdi eklemeden).
   useEffect(() => {
@@ -118,11 +132,12 @@ function Dashboard() {
                 className={`no-drag flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-medium ${
                   backendOnline ? "border-emerald/40 text-emerald-400" : "border-coral/40 text-red-400"
                 }`}
-                aria-label={backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}
+                aria-label={backendOnline ? `${SERVER_CONNECTED}. ${DATA_DELAY_NOTE}` : "Sunucuya ulaşılamıyor"}
+                title={backendOnline ? DATA_DELAY_NOTE : undefined}
               >
                 <span className={`size-1.5 rounded-full ${backendOnline ? "animate-pulse bg-emerald" : "bg-coral"}`} />
-                <span className="lg:hidden" aria-hidden>{backendOnline ? "Canlı" : "Bağlantı yok"}</span>
-                <span className="hidden lg:inline" aria-hidden>{backendOnline ? "Canlı bağlantı" : "Sunucuya ulaşılamıyor"}</span>
+                <span className="lg:hidden" aria-hidden>{backendOnline ? SERVER_CONNECTED_SHORT : "Bağlantı yok"}</span>
+                <span className="hidden lg:inline" aria-hidden>{backendOnline ? SERVER_CONNECTED : "Sunucuya ulaşılamıyor"}</span>
               </span>
             </div>
           </div>
@@ -130,34 +145,40 @@ function Dashboard() {
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-[1680px] flex-1 gap-4 px-4 py-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:px-6">
-        <Sidebar />
-
-        <main className="flex min-w-0 flex-col gap-4">
-          <nav className="card flex gap-1 overflow-x-auto p-1.5" aria-label="Terminal modülleri">
+      {/* Mobil/tablette sıra: modül sekmeleri → modül → yan panel. lg'de yan panel solda iki satırı kaplar (masaüstü düzeni aynı). */}
+      <div className="mx-auto grid w-full max-w-[1680px] flex-1 gap-4 px-4 py-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:px-6">
+        <nav className="card min-w-0 p-1.5 lg:col-start-2 lg:row-start-1" aria-label="Terminal modülleri">
+          <div ref={tabStrip} className="flex gap-1 overflow-x-auto overscroll-x-contain">
             {MODULES.map((m, i) => {
               const Icon = m.icon;
               const on = active === m.id;
               return (
                 <button
                   key={m.id}
+                  ref={(el) => {
+                    tabRefs.current[m.id] = el;
+                  }}
                   onClick={() => setActive(m.id)}
-                  className={`flex min-w-[150px] flex-1 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition ${
+                  aria-current={on ? "page" : undefined}
+                  className={`flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition lg:min-w-[150px] lg:flex-1 lg:shrink ${
                     on ? "bg-electric/15 ring-1 ring-electric/50" : "hover:bg-white/5"
                   }`}
                 >
-                  <Icon className={`size-4 shrink-0 ${on ? "text-electric" : "text-slate-500"}`} />
+                  <Icon className={`size-4 shrink-0 ${on ? "text-electric" : "text-slate-500"}`} aria-hidden="true" />
                   <span className="min-w-0">
-                    <span className={`block truncate text-sm font-semibold ${on ? "text-white" : "text-slate-300"}`}>
+                    <span className={`block whitespace-nowrap text-sm font-semibold lg:truncate ${on ? "text-white" : "text-slate-300"}`}>
                       <span className={`mr-1 ${on ? "text-slate-300" : "text-slate-500"}`}>{i + 1}.</span>
                       {m.label}
                     </span>
-                    <span className={`block truncate text-[11px] ${on ? "text-slate-300" : "text-slate-500"}`}>{m.hint}</span>
+                    <span className={`block whitespace-nowrap text-[11px] lg:truncate ${on ? "text-slate-300" : "text-slate-500"}`}>{m.hint}</span>
                   </span>
                 </button>
               );
             })}
-          </nav>
+          </div>
+        </nav>
+
+        <main className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-2">
 
           {active === "terminal" && <MarketTerminal onTrade={() => setActive("trade")} />}
           {active === "radar" && <HeatmapRadar onOpen={() => setActive("terminal")} />}
@@ -168,6 +189,10 @@ function Dashboard() {
           {active === "optimizer" && <Optimizer />}
           {active === "league" && <League />}
         </main>
+
+        <div className="min-w-0 lg:col-start-1 lg:row-[1/span_2]">
+          <Sidebar />
+        </div>
       </div>
 
       <SiteFooter />

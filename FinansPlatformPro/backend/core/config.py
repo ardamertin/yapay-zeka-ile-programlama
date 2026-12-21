@@ -51,6 +51,7 @@ class Settings:
     audit_high_value_try: Decimal = Decimal(os.getenv("AUDIT_HIGH_VALUE_TRY", "50000"))
     admin_token: str | None = os.getenv("ADMIN_TOKEN") or None  # tanımlıysa denetim kaydı uç noktası açılır
     password_hash_iterations: int = int(os.getenv("PASSWORD_HASH_ITERATIONS", "600000"))
+    password_hash_concurrency: int = int(os.getenv("PASSWORD_HASH_CONCURRENCY", "2"))  # aynı anda en fazla PBKDF2 hesabı
 
     # Google reCAPTCHA v2 — RECAPTCHA_SECRET_KEY boşsa doğrulama kapalıdır (geliştirme/test)
     recaptcha_secret_key: str | None = os.getenv("RECAPTCHA_SECRET_KEY") or None
@@ -67,6 +68,7 @@ class Settings:
     rate_limit_login: int = int(os.getenv("RATE_LIMIT_LOGIN", "10"))
     rate_limit_trade: int = int(os.getenv("RATE_LIMIT_TRADE", "30"))
     rate_limit_ai: int = int(os.getenv("RATE_LIMIT_AI", "40"))
+    rate_limit_password: int = int(os.getenv("RATE_LIMIT_PASSWORD", "5"))  # şifre değiştirme (her deneme PBKDF2)
 
     # Veritabanı bağlantı havuzu (yalnızca PostgreSQL)
     db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
@@ -90,6 +92,12 @@ class Settings:
     external_timeout: float = float(os.getenv("EXTERNAL_TIMEOUT", "5"))  # yfinance / RSS / reCAPTCHA (sn)
     # Yahoo'ya aynı anda gönderilecek en fazla indirme: ani istek patlaması hız kısıtlamasına (boş yanıt) yol açar
     max_parallel_downloads: int = int(os.getenv("MAX_PARALLEL_DOWNLOADS", "4"))
+    # Başarısız indirme sembol bazında hatırlanır; bu sürede sağlayıcıya yeniden gidilmez (sn)
+    market_error_ttl: int = int(os.getenv("MARKET_ERROR_TTL", "30"))  # zaman aşımı / ağ hatası; 429'da başlangıç
+    market_backoff_max: int = int(os.getenv("MARKET_BACKOFF_MAX", "300"))  # 429'da üstel artışın üst sınırı
+    market_not_found_first_ttl: int = int(os.getenv("MARKET_NOT_FOUND_FIRST_TTL", "60"))  # katalog dışı ilk boş yanıt
+    market_not_found_ttl: int = int(os.getenv("MARKET_NOT_FOUND_TTL", "600"))  # süre bitince yine boşsa "sembol yok"
+    market_backoff_max_entries: int = int(os.getenv("MARKET_BACKOFF_MAX_ENTRIES", "2000"))  # bellek üst sınırı
     warmup_enabled: bool = os.getenv("WARMUP_ENABLED", "true").lower() not in ("0", "false", "hayir", "hayır")
     warmup_symbols: list[str] = field(default_factory=lambda: [s.strip() for s in os.getenv(
         "WARMUP_SYMBOLS", "THYAO.IS,ASELS.IS,BTC-USD,ETH-USD,AAPL,GC=F,USDTRY=X,EURTRY=X").split(",") if s.strip()])

@@ -20,11 +20,13 @@ export function money(value: number | null | undefined, currency = "TRY", digits
   return currency === "TRY" ? `${num(value, digits)} ${symbol}` : `${symbol}${num(value, digits)}`;
 }
 
-/** Türkçe yüzde biçimi: %12,34 / -%1,20 / +%0,50 */
+export const MINUS_SIGN = "\u2212";
+
+/** Uygulamanın tek yüzde biçimi: %12,34 / −%1,20 / +%0,50 (eksi işareti U+2212). Sıfıra yuvarlanan değer işaretsizdir. */
 export function pct(value: number | null | undefined, digits = 2, signed = false): string {
-  if (value == null || Number.isNaN(value)) return "—";
+  if (value == null || !Number.isFinite(value)) return "—";
   const zero = Number(Math.abs(value).toFixed(digits)) === 0;
-  const sign = zero ? "" : value < 0 ? "-" : signed ? "+" : "";
+  const sign = zero ? "" : value < 0 ? MINUS_SIGN : signed ? "+" : "";
   return `${sign}%${num(Math.abs(value), digits)}`;
 }
 

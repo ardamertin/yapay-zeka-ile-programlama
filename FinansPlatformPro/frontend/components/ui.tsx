@@ -1,9 +1,11 @@
 import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function Card({ title, icon, action, children, className = "" }: {
+export function Card({ title, icon, badge, action, children, className = "" }: {
   title?: ReactNode;
   icon?: ReactNode;
+  /** Başlığın yanında gösterilen durum etiketi (ör. "Son alınan veri gösteriliyor"). */
+  badge?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -13,10 +15,13 @@ export function Card({ title, icon, action, children, className = "" }: {
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && (
-            <h2 className="card-title">
-              {icon}
-              {title}
-            </h2>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="card-title">
+                {icon}
+                {title}
+              </h2>
+              {badge}
+            </div>
           )}
           {action}
         </div>
@@ -31,6 +36,26 @@ export function Loading({ text = "Veriler yükleniyor…", className = "" }: { t
     <div className={`flex items-center justify-center gap-2 py-8 text-sm text-slate-400 ${className}`}>
       <Loader2 className="size-4 animate-spin text-electric" /> {text}
     </div>
+  );
+}
+
+/** Bayat fiyat uyarısı: metinle anlatılır, yalnızca renge dayanmaz. */
+export function StaleNotice({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p role="status" className="mb-3 flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/** Satır içi "eski fiyat" etiketi. */
+export function StaleTag({ label, title }: { label: string; title: string }) {
+  return (
+    <span title={title} className="ml-1.5 inline-block rounded border border-amber-400/50 px-1 font-sans text-[10px] font-medium text-amber-300">
+      {label}
+    </span>
   );
 }
 

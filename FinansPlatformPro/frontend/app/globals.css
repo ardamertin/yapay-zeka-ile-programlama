@@ -143,6 +143,10 @@ body {
   .chip {
     @apply rounded-full border px-3 py-1 text-xs font-medium transition;
   }
+  /* Dokunmatik hedef: lg altında simge düğmeleri en az 40×40 px olur; masaüstü görünümü değişmez. */
+  .tap {
+    @apply max-lg:inline-grid max-lg:min-h-10 max-lg:min-w-10 max-lg:place-items-center;
+  }
   .badge {
     @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums;
   }
@@ -180,4 +184,22 @@ svg.lucide {
   -webkit-user-select: none;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+/* Mobil/tablet (lg altı): metinli düğme, çip ve giriş alanları en az 40 px yüksekliğinde dokunulabilir. */
+@media (max-width: 63.999rem) {
+  .btn-primary,
+  .btn-buy,
+  .btn-sell,
+  .btn-ghost,
+  .chip,
+  .input {
+    min-height: 2.5rem;
+  }
+}
+
+/* Klavye odağı her temada görünür kalır. */
+:where(button, a, summary, [role="tab"], input[type="radio"], input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--color-electric);
+  outline-offset: 2px;
 }

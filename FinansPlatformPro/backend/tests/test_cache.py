@@ -89,7 +89,7 @@ def test_slow_provider_is_cut_by_timeout(monkeypatch):
     monkeypatch.setattr(market_data, "settings", dataclasses.replace(market_data.settings, external_timeout=0.1))
     monkeypatch.setattr(market_data, "_download", lambda *a: time.sleep(3))
     started = time.monotonic()
-    with pytest.raises(market_data.MarketDataError, match="ulaşılamıyor"):
+    with pytest.raises(market_data.MarketDataError, match="yanıt vermiyor"):
         market_data.get_history("YAVAS")
     assert time.monotonic() - started < 2
 

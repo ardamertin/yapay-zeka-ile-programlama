@@ -5,6 +5,7 @@ export const FALLBACK_APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "FinansCore
 
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
+let onConnectivity: ((online: boolean) => void) | null = null;
 
 /** Tüm /api/v1 uç noktaları (giriş, kayıt, sağlık ve yapılandırma hariç) oturum belirteci ister. */
 export function setAuthToken(token: string | null) {
@@ -14,6 +15,11 @@ export function setAuthToken(token: string | null) {
 /** Üyelik duvarı 401 döndürdüğünde (belirteç yok/süresi dolmuş) çağrılır — oturum kapatılır. */
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
+}
+
+/** Her istekte sunucuya ulaşılıp ulaşılamadığı bildirilir (ağ hatası → false, herhangi bir HTTP yanıtı → true). */
+export function setConnectivityHandler(handler: ((online: boolean) => void) | null) {
+  onConnectivity = handler;
 }
 
 export class ApiError extends Error {
@@ -39,8 +45,10 @@ export async function api<T>(path: string, init?: { method?: string; body?: Json
     });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
+    onConnectivity?.(false);
     throw new ApiError("Sunucuya bağlanılamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.", 0);
   }
+  onConnectivity?.(true);
   const data = await res.json().catch(() => null);
   if (res.status === 401 && authToken && res.headers.get("www-authenticate")) onUnauthorized?.();
   if (!res.ok) {
@@ -252,6 +260,8 @@ export interface Holding {
   unrealized_pnl: number;
   unrealized_pnl_pct: number;
   weight_pct: number;
+  /** Güncel fiyat alınamadı; değer son bilinen veya maliyet fiyatıyla hesaplandı. */
+  price_stale?: boolean;
 }
 export interface Portfolio {
   user: User;
@@ -259,6 +269,8 @@ export interface Portfolio {
   /** EUR/TRY kuru (yalnızca gösterim); alınamadıysa null. */
   eur_rate?: number | null;
   holdings: Holding[];
+  /** Fiyatı alınamayan semboller. */
+  stale_symbols?: string[];
   totals: {
     cash_try: number;
     holdings_try: number;
@@ -294,6 +306,9 @@ export interface Ranking {
   return_pct: number;
   holding_count: number;
   has_avatar_image?: boolean;
+  /** Bu kullanıcının getirisinde fiyatı alınamayan varlık var. */
+  price_stale?: boolean;
+  stale_symbols?: string[];
 }
 export interface Optimization {
   risk_profile: RiskProfile;

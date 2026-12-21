@@ -12,6 +12,8 @@ import { api, type Anomalies, type Catalog, type ChartData, type Explain, type F
 import { varMeasuredNote } from "@/lib/modelKarnesi";
 import { useFetch } from "@/lib/hooks";
 import { money, num, pct, price, trendClass } from "@/lib/format";
+import { SIGNAL_STRENGTH_LABEL, SIGNAL_STRENGTH_NOTE, signalStrength, upScenarioText } from "@/lib/signalText";
+import { CachedDataTag } from "@/components/CachedDataTag";
 
 const CATEGORY_TABS = [
   { key: "bist", label: "BIST 100" },
@@ -19,7 +21,7 @@ const CATEGORY_TABS = [
   { key: "endeksler", label: "Küresel Endeksler" },
   { key: "emtia_doviz", label: "Emtia & Döviz" },
   { key: "kripto", label: "Kripto" },
-  { key: "ozel", label: "Özel Ticker Arama" },
+  { key: "ozel", label: "Özel Sembol Arama" },
 ];
 
 const PERIODS = [
@@ -107,6 +109,7 @@ export function MarketTerminal({ onTrade }: { onTrade: () => void }) {
               <CandlestickChart className="size-5 text-electric" />
               <h2 className="truncate text-lg font-bold text-white">{chart.data?.name ?? selected.name}</h2>
               <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-xs text-slate-400">{selected.symbol}</span>
+              <CachedDataTag state={chart} />
               {chart.data && <span className="text-xs text-slate-500">{chart.data.category} · {chart.data.currency}</span>}
               <button
                 onClick={() => toggleWatchlist(selected.symbol)}
@@ -261,7 +264,7 @@ function TickerSearch({ onPick }: { onPick: (a: { symbol: string; name: string }
 }
 
 function XaiPanel({ symbol }: { symbol: string }) {
-  const { data, error, loading, refreshing, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
+  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
   const pending = Boolean(data?.sentiment_pending);
   // Haber duygusu sunucuda arka planda hesaplanıyor: birkaç saniye sonra kararı sessizce güncelle.
   useEffect(() => {
@@ -270,7 +273,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
     return () => clearTimeout(t);
   }, [pending, reload, data]);
   return (
-    <Card title="Deneysel Model Sinyali — Etken Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />}>
+    <Card title="Deneysel Model Sinyali — Etken Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />} badge={<CachedDataTag state={{ fromCache, error }} />}>
       {loading ? (
         <SkeletonLines lines={5} label="Model sinyali hesaplanıyor…" />
       ) : error ? (
@@ -281,8 +284,8 @@ function XaiPanel({ symbol }: { symbol: string }) {
             <DecisionBadge decision={data.decision} className="px-3 py-1.5 text-lg" />
             <div className="flex-1">
               <div className="flex justify-between text-xs text-slate-400">
-                <span>Model güveni</span>
-                <span className="font-mono text-slate-200">{pct(data.confidence_pct, 1)}</span>
+                <span title={SIGNAL_STRENGTH_NOTE}>{SIGNAL_STRENGTH_LABEL} <span className="text-slate-500">({SIGNAL_STRENGTH_NOTE.replace(/\.$/, "")})</span></span>
+                <span className="font-mono text-slate-200">{signalStrength(data.confidence_pct)}</span>
               </div>
               <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
                 <div
@@ -331,7 +334,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
 
 function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null }) {
   const [horizon, setHorizon] = useState(30);
-  const { data, error, loading, reload } = useFetch<Forecast>(`/api/v1/ai/forecast/${encodeURIComponent(symbol)}?horizon=${horizon}&investment=10000`);
+  const { data, error, loading, fromCache, reload } = useFetch<Forecast>(`/api/v1/ai/forecast/${encodeURIComponent(symbol)}?horizon=${horizon}&investment=10000`);
   const { data: scorecard } = useFetch<ModelScorecard>("/api/v1/model-karnesi");
   const varNote = varMeasuredNote(scorecard?.var_levels);
   const history = useMemo(
@@ -342,6 +345,7 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
   return (
     <Card
       title="Monte Carlo Risk Konisi"
+      badge={<CachedDataTag state={{ fromCache, error }} />}
       icon={<Gauge className="size-4 text-electric" />}
       action={
         <select className="input w-auto py-1 text-xs" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))} aria-label="Tahmin ufku">
@@ -367,8 +371,8 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
         <>
           <p className="mb-2 flex items-center gap-1.5 text-xs text-slate-400">
             <Sparkles className="size-3.5 text-electric" />
-            {num(data.simulations, 0)} senaryo · {data.horizon_days} günlük ufuk · Modelin eğilimi (deneysel):{" "}
-            <b className={data.expected_return_pct >= 0 ? "text-emerald-400" : "text-red-400"}>{data.trend_label}</b>
+            {num(data.simulations, 0)} senaryo · {data.horizon_days} günlük ufuk ·{" "}
+            <b className={data.probability_up_pct >= 50 ? "text-emerald-400" : "text-red-400"}>{upScenarioText(data.probability_up_pct)}</b>
           </p>
           {history.length > 0 ? <RiskConeChart history={history} forecast={data} /> : <Empty text="Geçmiş fiyat verisi bekleniyor…" />}
           <div className="mt-1 flex flex-wrap gap-3 text-[11px] text-slate-500">
@@ -379,7 +383,7 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="VaR %95" value={pct(data.risk.var_95_pct)} tone="text-red-400" hint="%95 güven düzeyinde ufuk sonunda beklenen en kötü kayıp" />
             <Stat label="CVaR %95" value={pct(data.risk.cvar_95_pct)} tone="text-red-400" hint="En kötü %5'lik senaryoların ortalama kaybı" />
-            <Stat label="Yükseliş Olasılığı" value={pct(data.probability_up_pct, 1)} tone="text-emerald-400" />
+            <Stat label="Yükselişli Senaryolar" value={pct(data.probability_up_pct, 1)} tone="text-emerald-400" hint={`${upScenarioText(data.probability_up_pct)}; olasılık tahmini değildir`} />
             <Stat label="Beklenen Fiyat" value={price(data.expected_price)} hint={`Medyan getiri ${pct(data.expected_return_pct, 2, true)}`} />
           </div>
           {data.risk.var_95_amount != null && (

@@ -17,8 +17,8 @@ from backend.services.risk_engine import RiskLimits
 PW = "Yildiz7Kule"
 RATE = 34.0
 LIMITS = RiskLimits(Decimal("50000"), Decimal("25"), Decimal("10000"))
-AL_DECISION = {"decision": "AL", "summary": "Model %70 güvenle AL kararı üretti."}
-SAT_DECISION = {"decision": "SAT", "summary": "Model %65 güvenle SAT kararı üretti."}
+AL_DECISION = {"decision": "AL", "summary": "Model AL sinyali verdi; sinyal gücü 70/100 (olasılık değildir)."}
+SAT_DECISION = {"decision": "SAT", "summary": "Model SAT sinyali verdi; sinyal gücü 65/100 (olasılık değildir)."}
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Info, XCircle, X } from "lucide-react";
 import {
-  api, ApiError, errorMessage, FALLBACK_APP_NAME, setAuthToken, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
+  api, ApiError, errorMessage, FALLBACK_APP_NAME, setAuthToken, setConnectivityHandler, setUnauthorizedHandler, type AppConfig, type Portfolio, type User,
 } from "@/lib/api";
 import { clearCache, readCache, writeCache } from "@/lib/cache";
 import { primeMemberAvatar } from "@/lib/memberAvatars";
@@ -73,6 +73,7 @@ const AVATAR_PREFIX = "fc.avatar.";
 const BIO_PREFIX = "fc.bio.";
 const WATCHLIST_PREFIX = "fc.watchlist.";
 const SESSION_CHECK_TIMEOUT_MS = 8_000;
+const OFFLINE_HEALTH_CHECK_MS = 10_000;
 const SERVER_WAKING_NOTICE = "Sunucu uyanıyor olabilir, birkaç saniye bekleyin…";
 
 export function useApp(): AppState {
@@ -344,6 +345,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       writeRecentAccounts(localStorage, upsertRecentAccount(readRecentAccounts(localStorage), entry));
     } catch {}
   }, [user?.id, user?.username, user?.display_name, avatarId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Her API yanıtı bağlantı durumunu günceller; sunucuya ulaşılamıyorken 10 sn'de bir sağlık kontrolü yapılır.
+  useEffect(() => {
+    setConnectivityHandler(setBackendOnline);
+    return () => setConnectivityHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (backendOnline) return;
+    const t = setInterval(() => {
+      api("/api/v1/health").catch(() => undefined);
+    }, OFFLINE_HEALTH_CHECK_MS);
+    return () => clearInterval(t);
+  }, [backendOnline]);
 
   // Üyelik duvarı 401 döndürürse (belirtecin süresi dolmuş) oturum kapatılır ve giriş ekranına dönülür.
   useEffect(() => {

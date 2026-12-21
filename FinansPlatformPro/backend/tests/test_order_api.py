@@ -82,7 +82,7 @@ def test_trading_settings_and_automation_levels(client):
 
 def test_ai_order_respects_level_and_keeps_disclaimer(client, monkeypatch):
     uid, headers = signup(client, "yapay_emir")
-    decision = {"decision": "AL", "decision_label": "AL", "confidence_pct": 70.0, "summary": "Model %70 güvenle AL kararı üretti."}
+    decision = {"decision": "AL", "decision_label": "AL", "confidence_pct": 70.0, "summary": "Model AL sinyali verdi; sinyal gücü 70/100 (olasılık değildir)."}
     monkeypatch.setattr(main, "_explain", lambda sym: decision)
     url = f"/api/v1/users/{uid}/ai-order"
 
