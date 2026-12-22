@@ -274,6 +274,7 @@ ORDER_STATUSES = {
 GLOBAL_KILL_SWITCH = "global_kill_switch"
 
 # Denetim kaydı olay türleri ve görünen etiketleri
+PUBLIC_USER_FIELDS = ("id", "username", "display_name", "created_at", "has_avatar_image")
 PUBLIC_HOLDING_FIELDS = ("symbol", "currency", "weight_pct", "unrealized_pnl_pct", "price_stale", "price_as_of")
 
 SECURITY_EVENTS = {
@@ -731,13 +732,11 @@ class PortfolioService:
             return image[0]
 
     def list_users(self, viewer_id: int | None = None) -> list[dict[str, Any]]:
-        """Bakiyeler yalnızca isteği yapan kullanıcının (`viewer_id`) kendi kaydında yer alır."""
+        """Bakiye ve şifre durumu yalnızca isteği yapan kullanıcının (`viewer_id`) kendi kaydında yer alır; diğer
+        kayıtlar izin listesiyle (`PUBLIC_USER_FIELDS`) kurulur."""
         with self.SessionLocal() as session:
             rows = [self._user_dict(u) for u in session.scalars(select(User).order_by(User.id))]
-        for row in rows:
-            if row["id"] != viewer_id:
-                del row["balances"]
-        return rows
+        return [row if row["id"] == viewer_id else {key: row[key] for key in PUBLIC_USER_FIELDS} for row in rows]
 
     # ---------------------------------------------------------------- döviz takası
     def fx_swap(self, user_id: int, from_currency: str, amount: Any, ip: str | None = None) -> dict[str, Any]:

@@ -814,7 +814,7 @@ def get_avatar_image(user_id: int, svc: PortfolioService = Depends(get_portfolio
 
 @app.get("/api/v1/users", tags=["Portföy"])
 def list_users(request: Request, svc: PortfolioService = Depends(get_portfolio_service)) -> list[dict[str, Any]]:
-    """Bakiyeler yalnızca oturum sahibinin kendi kaydında döner."""
+    """Bakiye ve şifre durumu yalnızca oturum sahibinin kendi kaydında döner."""
     return svc.list_users(viewer_id=token_owner(_bearer(request)))
 
 
