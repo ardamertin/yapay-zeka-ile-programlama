@@ -16,7 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
-from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.cache import SWRCache, submit_background
@@ -193,10 +192,19 @@ RATE_RULES = [
     rule("sifre", "POST", USER_PATH + r"/password/?$", settings.rate_limit_password),
     rule("avatar_okuma", "GET", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade * 4),
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
+    # Yönetici uçları: giriş kovasından ayrı, düşük limitli kendi kovası (denetim kaydı okuma dahil)
     rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
+    rule("yonetici", "GET", r"^/api/v1/security/logs/?$", settings.rate_limit_login),
     rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
     rule("yapay_zeka", "GET", r"^/api/v1/backtest/?$", settings.rate_limit_ai),  # geriye dönük test: AI kovasıyla aynı kota
+    rule("piyasa", "GET", r"^/api/v1/market/", settings.rate_limit_piyasa),
+    rule("okuma", "GET", r"^/api/v1/(users(/\d+/(portfolio|transactions))?|leaderboard|model-karnesi)/?$", settings.rate_limit_okuma),
 ]
+# Hız kovası gerektirmeyen uçlar (yöntem, yol). Yeni uç eklenip kovası unutulursa test_rate_limit_coverage kırılır.
+RATE_LIMIT_EXEMPT = {
+    ("GET", "/api/v1/health"),  # sağlık kontrolü (platform ve çevrimdışı yoklaması)
+    ("GET", "/api/v1/config"),  # yalnızca marka ve herkese açık ayarlar
+}
 rate_limiter = SlidingWindowLimiter()
 
 
@@ -456,8 +464,7 @@ def health(request: Request) -> JSONResponse:
     svc = getattr(request.app.state, "portfolio", None)
     try:
         if svc is not None:
-            with svc.engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
+            svc.ping()
     except Exception as exc:  # pragma: no cover - altyapı hatası
         logger.error("Veritabanı sağlık kontrolü başarısız: %s", exc)
         database = "ulaşılamıyor"
