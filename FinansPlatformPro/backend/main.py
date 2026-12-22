@@ -16,7 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
-from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.core.cache import SWRCache, submit_background
@@ -465,8 +464,7 @@ def health(request: Request) -> JSONResponse:
     svc = getattr(request.app.state, "portfolio", None)
     try:
         if svc is not None:
-            with svc.engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
+            svc.ping()
     except Exception as exc:  # pragma: no cover - altyapı hatası
         logger.error("Veritabanı sağlık kontrolü başarısız: %s", exc)
         database = "ulaşılamıyor"

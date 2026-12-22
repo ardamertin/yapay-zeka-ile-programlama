@@ -8,10 +8,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 
 from backend import main
-from backend.core.cache import drain_background
+from backend.core.cache import drain_background, submit_background
 from backend.core.config import ORDER_PRICE_UNAVAILABLE
 from backend.services import market_data, portfolio_db
 from backend.services.market_data import OrderPriceUnavailableError, ProviderUnavailableError
@@ -125,6 +125,71 @@ def test_last_price_not_overwritten_by_older_value():
     row = svc.load_last_price("AAPL")
     assert row["price"] == 200.0 and row["fetched_at"] == now
     assert svc.load_last_price("YOK") is None
+
+
+def test_read_session_cannot_roll_back_inflight_last_price_write():
+    """Belirlenimci sıralama: arka plan yazımı INSERT'i gönderip commit'ten önce beklerken istek iş parçacığı bir
+    okuma oturumu açıp kapatır. Kilit yoksa bu kapanış paylaşılan bağlantıda ROLLBACK yapar ve satır kaybolur;
+    kilitle okuma, yazma bitene kadar bekler."""
+    svc = PortfolioService("sqlite://", lambda s: (100.0, "USD"), lambda: 34.0)
+    uid = svc.create_user("sirali_yazim", password=PW)["id"]
+    flushed, reader_done = threading.Event(), threading.Event()
+    writer = threading.current_thread()
+
+    @event.listens_for(svc.SessionLocal, "after_flush")
+    def _pause(session, ctx):
+        if threading.current_thread() is writer and not flushed.is_set():
+            flushed.set()
+            reader_done.wait(0.5)  # kilit varsa okuyucu burada bekler; süre dolunca yazma tamamlanır
+
+    def reader():
+        flushed.wait(5)
+        svc.get_user(uid)
+        reader_done.set()
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    svc.save_last_price("AAPL", 123.45, "USD", datetime.now(timezone.utc))
+    thread.join(5)
+    assert flushed.is_set() and reader_done.is_set()
+    assert svc.load_last_price("AAPL")["price"] == 123.45
+
+
+def test_background_last_price_survives_concurrent_request_on_memory_sqlite():
+    """StaticPool'da tek bağlantı paylaşılır: arka plandaki son fiyat yazımı, istek iş parçacığının okuma/yazma
+    oturumlarıyla iç içe geçip sessizce geri alınmamalı (CI'da görülen aralıklı 'price_stale' hatası)."""
+    svc = PortfolioService("sqlite://", lambda s: (100.0, "USD"), lambda: 34.0)
+    uid = svc.create_user("es_zamanli", password=PW)["id"]
+    now = datetime.now(timezone.utc)
+    symbols = [f"S{i}" for i in range(400)]
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def request_thread():
+        try:
+            while not done.is_set():
+                svc.buy(uid, "NVDA", quantity=Decimal("0.01"))
+                for _ in range(5):
+                    svc.get_user(uid)
+                svc.get_portfolio(uid)
+                svc.log_event("Deneme", user_id=uid)
+        except BaseException as exc:  # pragma: no cover - hata ana iş parçacığında raporlanır
+            errors.append(exc)
+
+    worker = threading.Thread(target=request_thread)
+    worker.start()
+    try:
+        for i, sym in enumerate(symbols):
+            submit_background(svc.save_last_price, sym, 1.0 + i, "USD", now)
+        drain_background(30)
+    finally:
+        done.set()
+        worker.join(30)
+    assert not worker.is_alive() and not errors
+    assert [s for s in symbols if svc.load_last_price(s) is None] == []
+    assert svc.load_last_price("S399")["price"] == 400.0
+    assert svc.get_portfolio(uid)["holdings"][0]["quantity"] > 0
+    svc.ping()
 
 
 def test_fallback_price_order_rejected_via_api(client, monkeypatch):  # noqa: F811
