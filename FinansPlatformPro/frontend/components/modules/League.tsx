@@ -5,7 +5,7 @@ import { ChevronDown, Copy, Crown, Medal, RefreshCw, Trophy, Users } from "lucid
 import { useApp } from "../AppContext";
 import { Card, Empty, ErrorNote, Loading, StaleNotice, StaleTag } from "../ui";
 import { UserAvatar } from "../UserAvatar";
-import { api, errorMessage, type Portfolio, type Ranking } from "@/lib/api";
+import { api, errorMessage, type PortfolioView, type Ranking } from "@/lib/api";
 import { useFetch, useReloadOnChange } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
@@ -47,10 +47,10 @@ export function League() {
           {podium.map((r) => (
             <div
               key={r.user_id}
-              className={`card relative overflow-hidden p-4 ${r.rank === 1 ? "border-amber-400/50" : r.rank === 2 ? "border-slate-400/40" : "border-orange-700/50"}`}
+              className={`card relative overflow-hidden p-4 ${r.rank === 1 && r.return_pct > 0 ? "border-amber-400/50" : r.rank === 3 ? "border-orange-700/50" : "border-slate-400/40"}`}
             >
               <div className="flex items-center gap-3">
-                {r.rank === 1 ? <Crown className="size-7 shrink-0 text-amber-400" /> : <Medal className={`size-7 shrink-0 ${r.rank === 2 ? "text-slate-300" : "text-orange-500"}`} />}
+                {r.rank === 1 && r.return_pct > 0 ? <Crown className="size-7 shrink-0 text-amber-400" /> : <Medal className={`size-7 shrink-0 ${r.rank === 3 ? "text-orange-500" : "text-slate-300"}`} />}
                 <UserAvatar userId={r.user_id} hasImage={r.has_avatar_image} displayName={r.display_name}
                   avatarId={user?.id === r.user_id ? avatarId : null} className="size-10 rounded-xl" />
                 <div className="min-w-0">
@@ -156,7 +156,7 @@ export function League() {
 }
 
 function LeaderWeights({ userId }: { userId: number }) {
-  const { data, error, loading } = useFetch<Portfolio>(`/api/v1/users/${userId}/portfolio`);
+  const { data, error, loading } = useFetch<PortfolioView>(`/api/v1/users/${userId}/portfolio`);
   if (loading) return <Loading text="Portföy ağırlıkları yükleniyor…" className="py-2" />;
   if (error) return <p className="text-xs text-red-400">{error}</p>;
   if (!data?.holdings.length) return <p className="text-xs text-slate-500">Bu yatırımcının açık pozisyonu bulunmuyor; tüm varlığı nakitte.</p>;
@@ -165,7 +165,7 @@ function LeaderWeights({ userId }: { userId: number }) {
     <div>
       <div className="flex h-3 overflow-hidden rounded-full bg-line">
         {data.holdings.map((h, i) => (
-          <div key={h.symbol} title={`${h.symbol}: ${pct(h.weight_pct)}`} style={{ width: `${h.weight_pct}%`, background: `hsl(${(i * 67) % 360} 70% 55%)` }} />
+          <div key={h.symbol} title={`${h.name ?? h.symbol}: ${pct(h.weight_pct)}`} style={{ width: `${h.weight_pct}%`, background: `hsl(${(i * 67) % 360} 70% 55%)` }} />
         ))}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">

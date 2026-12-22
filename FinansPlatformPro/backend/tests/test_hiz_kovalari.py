@@ -66,6 +66,7 @@ def test_money_movement_routes_use_trade_bucket():
     ("GET", "/api/v1/model-karnesi", "okuma"),
     ("GET", "/api/v1/security/logs", "yonetici"),
     ("POST", "/api/v1/admin/kill-switch", "yonetici"),
+    ("DELETE", "/api/v1/admin/users/{user_id}/avatar-image", "yonetici"),
 ])
 def test_read_routes_bucket_mapping(method, template, bucket):
     assert _bucket(method, template) == bucket

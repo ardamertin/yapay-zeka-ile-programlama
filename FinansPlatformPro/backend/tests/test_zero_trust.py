@@ -82,11 +82,11 @@ def test_parallel_copy_and_sell_are_atomic(file_svc):
     balances = file_svc.get_portfolio(follower)["user"]["balances"]
     assert ok and balances["TRY"] >= 0 and balances["USD"] >= 0
     held = file_svc.get_portfolio(follower)["holdings"][0]["quantity"]
-    ok, errors = run_parallel(lambda i: file_svc.sell(follower, "THYAO.IS", quantity=held / 4), n=10)
+    ok, errors = run_parallel(lambda i: file_svc.sell(follower, "THYAO.IS", quantity=held // 4), n=10)  # BIST: tam lot
     assert len(ok) == 4 and len(errors) == 6  # elde olandan fazlası satılamaz
     assert all("Yetersiz lot" in e.message or "bulunmuyor" in e.message for e in errors)
     remaining = file_svc.get_portfolio(follower)["holdings"]
-    assert not remaining or remaining[0]["quantity"] < 1e-5  # yalnızca yuvarlama artığı kalabilir
+    assert not remaining or remaining[0]["quantity"] == held % 4  # yalnızca bölme artığı kalabilir
 
 
 def test_database_rejects_negative_balance(file_svc):

@@ -13,3 +13,19 @@ export function dailyLossUsage(
 export function isStaleData(error: unknown, data: unknown): boolean {
   return Boolean(error) && data != null;
 }
+
+export const WHOLE_LOT_RULE = "BIST hisseleri yalnızca tam lot olarak alınıp satılabilir.";
+
+/** Borsa İstanbul sembollerinde kesirli lot yoktur (backend portfolio_db.is_whole_lot_symbol ile aynı kural). */
+export const isWholeLotSymbol = (symbol: string): boolean => symbol.toUpperCase().endsWith(".IS");
+
+/** Tutardan lot: BIST'te tam lota, diğer varlıklarda 6 ondalığa aşağı yuvarlanır. */
+export function lotsForAmount(symbol: string, amount: number, price: number): number {
+  const raw = amount / price;
+  return isWholeLotSymbol(symbol) ? Math.floor(raw + 1e-9) : raw;
+}
+
+/** Kesirli BIST lotu için uyarı metni; eldeki (eski, kesirli) pozisyonun tamamının satışı serbesttir. */
+export function lotProblem(symbol: string, lots: number, sellableAll?: number): string | null {
+  return isWholeLotSymbol(symbol) && !Number.isInteger(lots) && lots !== sellableAll ? WHOLE_LOT_RULE : null;
+}

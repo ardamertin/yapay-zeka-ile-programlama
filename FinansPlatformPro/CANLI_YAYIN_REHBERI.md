@@ -47,7 +47,7 @@ git push -u origin main
 | `RECAPTCHA_SECRET_KEY` | Google reCAPTCHA v2 gizli anahtarı (aşağıdaki 3.1 adımı) |
 | `RECAPTCHA_ALLOWED_HOSTNAMES` | `finans-platform-pro.vercel.app,alanadiniz.com.tr` |
 | `ENV` | `production` (Swagger/ReDoc kapanır, sağlık yanıtı sadeleşir) |
-| `ADMIN_TOKEN` | Render otomatik üretir; güvenlik denetim kaydını okumak için |
+| `ADMIN_TOKEN` | Render otomatik üretir; güvenlik denetim kaydını okumak, platform acil durdurması ve uygunsuz profil fotoğrafını kaldırmak için |
 
 3. Dağıtım bitince `https://<servis>.onrender.com/api/v1/health` adresi şunu döndürmelidir:
    `{"status": "ok"}` (üretimde altyapı ayrıntısı gösterilmez; `/docs` ve `/redoc` kapalıdır)

@@ -32,6 +32,8 @@ MONEY = Decimal("0.01")
 QTY = Decimal("0.000001")
 PRICE = Decimal("0.000001")
 MIN_QTY = Decimal("0.000001")
+WHOLE_LOT_SUFFIX = ".IS"  # Borsa İstanbul: kesirli lot alınıp satılamaz
+WHOLE_LOT_RULE = "BIST hisseleri yalnızca tam lot olarak alınıp satılabilir."
 CURRENCIES = ("TRY", "USD")
 
 # sembol -> (fiyat, para birimi) veya (fiyat, para birimi, {"as_of": ISO zaman, "stale": kalıcı yedek mi})
@@ -92,6 +94,38 @@ def _money(value: Decimal) -> Decimal:
 
 def _qty(value: Decimal) -> Decimal:
     return _d(value).quantize(QTY, rounding=ROUND_DOWN)
+
+
+def is_whole_lot_symbol(symbol: str) -> bool:
+    return symbol.upper().endswith(WHOLE_LOT_SUFFIX)
+
+
+def _floor_lots(symbol: str, value: Decimal) -> Decimal:
+    """Hesaplanan miktarı sembolün lot adımına aşağı yuvarlar (BIST: tam lot, diğerleri: 6 ondalık)."""
+    return _d(value).quantize(Decimal(1) if is_whole_lot_symbol(symbol) else QTY, rounding=ROUND_DOWN)
+
+
+def resolve_buy_quantity(symbol: str, price: Decimal, quantity: Any, amount: Any) -> Decimal:
+    """Alış miktarı. BIST'te elle girilen kesirli lot reddedilir, tutardan hesaplanan lot aşağı yuvarlanır."""
+    if (quantity is None) == (amount is None):
+        raise PortfolioError("Lot miktarı veya tutar alanlarından yalnızca biri girilmelidir.")
+    if quantity is not None:
+        if is_whole_lot_symbol(symbol) and _d(quantity) % 1 != 0:
+            raise PortfolioError(WHOLE_LOT_RULE, 422)
+        qty = _qty(quantity)
+    else:
+        qty = _floor_lots(symbol, _d(amount) / price)
+        if qty < 1 and _d(amount) > 0 and is_whole_lot_symbol(symbol):
+            raise PortfolioError(f"{WHOLE_LOT_RULE} Girilen tutar 1 lot {symbol} için yeterli değil (1 lot: {_fmt(price)}).", 422)
+    if qty < MIN_QTY:
+        raise PortfolioError("İşlem miktarı en az 0,000001 lot olmalıdır.")
+    return qty
+
+
+def check_sell_lots(symbol: str, quantity: Any, held: Decimal) -> None:
+    """BIST satışında kesirli miktar reddedilir; tek istisna eldeki (eski, kesirli) pozisyonun tamamının satılmasıdır."""
+    if is_whole_lot_symbol(symbol) and _d(quantity) % 1 != 0 and _d(quantity) != held:
+        raise PortfolioError(WHOLE_LOT_RULE, 422)
 
 
 def _fmt_qty(value: Decimal) -> str:
@@ -240,6 +274,8 @@ ORDER_STATUSES = {
 GLOBAL_KILL_SWITCH = "global_kill_switch"
 
 # Denetim kaydı olay türleri ve görünen etiketleri
+PUBLIC_HOLDING_FIELDS = ("symbol", "currency", "weight_pct", "unrealized_pnl_pct", "price_stale", "price_as_of")
+
 SECURITY_EVENTS = {
     "SIFRE_HATALI": "Hatalı şifre denemesi",
     "PIN_HATALI": "Hatalı PIN denemesi (eski kayıt)",
@@ -249,6 +285,9 @@ SECURITY_EVENTS = {
     "YUKSEK_TUTARLI_ISLEM": "Yüksek tutarlı işlem",
     "BOT_ENGELLENDI": "Otomatik (bot) kayıt girişimi engellendi",
     "ACIL_DURDURMA": "Platform acil durdurma değişikliği",
+    "AVATAR_YUKLENDI": "Profil fotoğrafı yüklendi",
+    "AVATAR_SILINDI": "Profil fotoğrafı kullanıcı tarafından silindi",
+    "AVATAR_YONETICI_KALDIRDI": "Profil fotoğrafı yönetici tarafından kaldırıldı",
 }
 
 
@@ -650,7 +689,7 @@ class PortfolioService:
             return self._user_dict(user)
 
     # ---------------------------------------------------------------- profil fotoğrafı
-    def set_avatar_image(self, user_id: int, data_uri: object) -> dict[str, Any]:
+    def set_avatar_image(self, user_id: int, data_uri: object, ip: str | None = None) -> dict[str, Any]:
         """Görseli doğrulayıp yeniden kodlar ve kaydeder; ham yükleme hiçbir zaman saklanmaz."""
         try:
             clean = sanitize_avatar_image(data_uri)
@@ -659,13 +698,30 @@ class PortfolioService:
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             user.avatar_image = clean
-            return self._user_dict(user, include_image=True)
+            result = self._user_dict(user, include_image=True)
+        self.log_event("AVATAR_YUKLENDI", ip=ip, user_id=user_id, username=result["username"])
+        return result
 
-    def clear_avatar_image(self, user_id: int) -> dict[str, Any]:
+    def clear_avatar_image(self, user_id: int, ip: str | None = None) -> dict[str, Any]:
+        result, removed = self._remove_avatar(user_id)
+        if removed:
+            self.log_event("AVATAR_SILINDI", ip=ip, user_id=user_id, username=result["username"])
+        return result
+
+    def admin_remove_avatar_image(self, user_id: int, ip: str | None = None) -> dict[str, Any]:
+        """Yönetici denetimi: uygunsuz fotoğrafı kaldırır. Kayıttaki `user_id` fotoğrafı kaldırılan hesaptır."""
+        result, removed = self._remove_avatar(user_id)
+        if not removed:
+            raise PortfolioError("Bu kullanıcının yüklenmiş profil fotoğrafı bulunmuyor.", 404)
+        self.log_event("AVATAR_YONETICI_KALDIRDI", ip=ip, user_id=user_id, username=result["username"])
+        return result
+
+    def _remove_avatar(self, user_id: int) -> tuple[dict[str, Any], bool]:
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
+            removed = bool(user.avatar_image)
             user.avatar_image = None
-            return self._user_dict(user, include_image=True)
+            return self._user_dict(user, include_image=True), removed
 
     def get_avatar_image(self, user_id: int) -> str | None:
         with self.SessionLocal() as session:
@@ -674,9 +730,14 @@ class PortfolioService:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
             return image[0]
 
-    def list_users(self) -> list[dict[str, Any]]:
+    def list_users(self, viewer_id: int | None = None) -> list[dict[str, Any]]:
+        """Bakiyeler yalnızca isteği yapan kullanıcının (`viewer_id`) kendi kaydında yer alır."""
         with self.SessionLocal() as session:
-            return [self._user_dict(u) for u in session.scalars(select(User).order_by(User.id))]
+            rows = [self._user_dict(u) for u in session.scalars(select(User).order_by(User.id))]
+        for row in rows:
+            if row["id"] != viewer_id:
+                del row["balances"]
+        return rows
 
     # ---------------------------------------------------------------- döviz takası
     def fx_swap(self, user_id: int, from_currency: str, amount: Any, ip: str | None = None) -> dict[str, Any]:
@@ -727,7 +788,7 @@ class PortfolioService:
     def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None, ip: str | None = None) -> dict[str, Any]:
         info = self._order_price(symbol)
         price, currency, as_of = info.price, info.currency, info.as_of or _now()
-        qty = self._resolve_quantity(price, quantity, amount)
+        qty = resolve_buy_quantity(symbol, price, quantity, amount)
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
             holding = self._buy_locked(session, user, symbol, qty, price, currency, price_as_of=as_of)
@@ -741,15 +802,6 @@ class PortfolioService:
             }
         self._audit_value(user_id, f"{symbol} alımı", cost, currency, None, ip)
         return result
-
-    @staticmethod
-    def _resolve_quantity(price: Decimal, quantity: Any, amount: Any) -> Decimal:
-        if (quantity is None) == (amount is None):
-            raise PortfolioError("Lot miktarı veya tutar alanlarından yalnızca biri girilmelidir.")
-        qty = _qty(quantity) if quantity is not None else _qty(_d(amount) / price)
-        if qty < MIN_QTY:
-            raise PortfolioError("İşlem miktarı en az 0,000001 lot olmalıdır.")
-        return qty
 
     def _buy_locked(self, session: Session, user: User, symbol: str, qty: Decimal, price: Decimal, currency: str,
                     note: str | None = None, price_as_of: datetime | None = None) -> Holding:
@@ -787,6 +839,8 @@ class PortfolioService:
             qty = holding.quantity if sell_all else (_qty(quantity) if quantity is not None else None)
             if qty is None:
                 raise PortfolioError("Satılacak lot miktarı girilmelidir.")
+            if not sell_all:
+                check_sell_lots(symbol, quantity, holding.quantity)
             if qty < MIN_QTY:
                 raise PortfolioError("İşlem miktarı en az 0,000001 lot olmalıdır.")
             if qty > holding.quantity:
@@ -882,6 +936,15 @@ class PortfolioService:
                 raise PortfolioError("Kullanıcı bulunamadı.", 404)
             return self._valuate(user, list(user.holdings), rate, prices, eur_rate)
 
+    def get_public_portfolio(self, user_id: int) -> dict[str, Any]:
+        """Sahibi dışındakilere açık görünüm: yalnızca ağırlık ve yüzdeler. İzin listesiyle kurulur; portföye
+        sonradan eklenen bir alan kendiliğinden dışarı açılmaz."""
+        full = self.get_portfolio(user_id)
+        return {
+            "holdings": [{key: row[key] for key in PUBLIC_HOLDING_FIELDS} for row in full["holdings"]],
+            "totals": {"return_pct": full["totals"]["return_pct"]},
+        }
+
     def leaderboard(self, limit: int = 20) -> list[dict[str, Any]]:
         """Sonuç LEADERBOARD_CACHE_TTL saniye (aynı `limit` için) bellekte tutulur; para hareketi önbelleği siler."""
         ttl = settings.leaderboard_cache_ttl
@@ -917,6 +980,8 @@ class PortfolioService:
         for i, r in enumerate(rows[:limit], start=1):
             r["rank"] = i
             r["title"] = {1: "Lig Lideri", 2: "İkinci", 3: "Üçüncü"}.get(i, f"{i}. Sıra")
+            if i == 1 and r["return_pct"] <= 0:  # getirisi pozitif olmayan birinci lider sayılmaz
+                r["title"] = "1. Sıra"
         return rows[:limit]
 
     # ---------------------------------------------------------------- portföy kopyalama
@@ -926,9 +991,9 @@ class PortfolioService:
         gerçekleşmez (503)."""
         if leader_id is None:
             board = self.leaderboard(limit=2)
-            candidates = [r for r in board if r["user_id"] != follower_id]
+            candidates = [r for r in board if r["user_id"] != follower_id and r["return_pct"] > 0]
             if not candidates:
-                raise PortfolioError("Kopyalanabilecek bir lider yatırımcı bulunamadı.", 404)
+                raise PortfolioError("Kopyalanabilecek, getirisi pozitif bir lider yatırımcı bulunamadı.", 404)
             leader_id = candidates[0]["user_id"]
         if follower_id == leader_id:
             raise PortfolioError("Kendi portföyünüzü kopyalayamazsınız.")
@@ -960,7 +1025,7 @@ class PortfolioService:
                 price, as_of = info.price, info.as_of or _now()
                 target_try = capital_try * weight
                 target_local = target_try / rate if currency == "USD" else target_try
-                qty = _qty(target_local / price)
+                qty = _floor_lots(symbol, target_local / price)
                 if qty < MIN_QTY:
                     continue
                 cost = _money(qty * price)
@@ -975,7 +1040,7 @@ class PortfolioService:
                         self._fx_swap_locked(session, follower, other, need, rate)
                         session.info.pop("last_fx_received", None)
                 if getattr(follower, attr) < cost:
-                    qty = _qty(getattr(follower, attr) / price)
+                    qty = _floor_lots(symbol, getattr(follower, attr) / price)
                     if qty < MIN_QTY:
                         continue
                 self._buy_locked(session, follower, symbol, qty, price, currency, note=f"Kopyalama: {leader.username}",

@@ -80,7 +80,7 @@ def test_portfolio_flow(client):
     u2, h2 = signup(client, "takipci")
     assert client.post(f"/api/v1/users/{u1}/buy", json={"symbol": "thyao.is", "amount": 30000}, headers=h1).status_code == 200
     assert client.post(f"/api/v1/users/{u1}/fx-swap", json={"from_currency": "TRY", "amount": 1000}, headers=h1).status_code == 200
-    assert client.post(f"/api/v1/users/{u1}/sell", json={"symbol": "THYAO.IS", "quantity": 0.5}, headers=h1).status_code == 200
+    assert client.post(f"/api/v1/users/{u1}/sell", json={"symbol": "THYAO.IS", "quantity": 1}, headers=h1).status_code == 200
     r = client.post(f"/api/v1/users/{u2}/copy", json={"leader_id": u1}, headers=h2)
     assert r.status_code == 200, r.json()
     board = client.get("/api/v1/leaderboard").json()

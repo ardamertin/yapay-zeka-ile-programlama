@@ -15,7 +15,9 @@ from decimal import Decimal
 from typing import Any
 
 from backend.services.brokers.base import Broker, BrokerError, OrderRequest
-from backend.services.portfolio_db import AUTOMATION_LEVELS, MONEY, PortfolioError, PortfolioService
+from backend.services.portfolio_db import (
+    AUTOMATION_LEVELS, MONEY, PortfolioError, PortfolioService, check_sell_lots, is_whole_lot_symbol, resolve_buy_quantity,
+)
 from backend.services.risk_engine import SIDE_BUY, SIDE_SELL, SIDES, OrderIntent, RiskContext, RiskLimits, RiskResult, evaluate, evaluate_gate
 
 SOURCE_USER = "kullanici"
@@ -74,7 +76,10 @@ class OrderService:
                 raise PortfolioError("'Tamamını sat' seçeneği yalnızca satış emirlerinde kullanılabilir.", 422)
             if (qty is None) == (amt is None):
                 raise PortfolioError("Alış emri için lot miktarı veya tutar alanlarından yalnızca biri girilmelidir.", 422)
-            value_local = qty * price if qty is not None else amt
+            if is_whole_lot_symbol(symbol):  # risk, gerçekten alınacak tam lotun tutarıyla ölçülür
+                value_local = resolve_buy_quantity(symbol, price, qty, amt) * price
+            else:
+                value_local = qty * price if qty is not None else amt
         else:
             if amt is not None:
                 raise PortfolioError("Satış emri tutarla değil, lot miktarı veya 'tamamını sat' ile verilir.", 422)
@@ -85,6 +90,7 @@ class OrderService:
                 qty = held
             if qty is None:
                 raise PortfolioError("Satılacak lot miktarı girilmelidir.", 422)
+            check_sell_lots(symbol, qty, held)
             value_local = qty * price
         if value_local is None or value_local <= 0:
             raise PortfolioError("Emir tutarı sıfırdan büyük olmalıdır.", 422)

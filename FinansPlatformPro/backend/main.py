@@ -193,7 +193,7 @@ RATE_RULES = [
     rule("avatar_okuma", "GET", USER_PATH + r"/avatar-image/?$", settings.rate_limit_trade * 4),
     rule("emir_sorgu", "GET", USER_PATH + r"/(orders(/\d+)?|trading-settings)/?$", settings.rate_limit_trade * 2),
     # Yönetici uçları: giriş kovasından ayrı, düşük limitli kendi kovası (denetim kaydı okuma dahil)
-    rule("yonetici", "POST", r"^/api/v1/admin/", settings.rate_limit_login),
+    rule("yonetici", "POST,DELETE", r"^/api/v1/admin/", settings.rate_limit_login),
     rule("yonetici", "GET", r"^/api/v1/security/logs/?$", settings.rate_limit_login),
     rule("yapay_zeka", "GET,POST", r"^/api/v1/ai/", settings.rate_limit_ai),
     rule("yapay_zeka", "GET", r"^/api/v1/backtest/?$", settings.rate_limit_ai),  # geriye dönük test: AI kovasıyla aynı kota
@@ -222,6 +222,7 @@ PUBLIC_ENDPOINTS = [
     ("GET", r"^/api/v1/config/?$"),       # yalnızca marka adı ve herkese açık ayarlar (giriş ekranı için)
     ("GET", r"^/api/v1/security/logs/?$"),  # kendi yönetici anahtarıyla korunur
     ("POST", r"^/api/v1/admin/kill-switch/?$"),  # kendi yönetici anahtarıyla korunur
+    ("DELETE", r"^/api/v1/admin/users/\d+/avatar-image/?$"),  # kendi yönetici anahtarıyla korunur
 ]
 
 # Middleware sırası (dıştan içe): istemci IP'si → CORS → güvenlik başlıkları → hız sınırı → üyelik duvarı → gövde boyutu sınırı →
@@ -791,17 +792,17 @@ def update_profile(body: UpdateProfileRequest, user_id: int = Depends(require_ow
 
 
 @app.put("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])
-def put_avatar_image(body: AvatarImageRequest, user_id: int = Depends(require_owner),
+def put_avatar_image(body: AvatarImageRequest, request: Request, user_id: int = Depends(require_owner),
                      svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     """Yalnızca oturum sahibi kendi profil fotoğrafını yükler; görsel sunucuda doğrulanıp yeniden kodlanır."""
-    user = svc.set_avatar_image(user_id, body.image)
+    user = svc.set_avatar_image(user_id, body.image, ip=client_ip(request))
     return {"message": "Profil fotoğrafınız kaydedildi.", "user": user}
 
 
 @app.delete("/api/v1/users/{user_id}/avatar-image", tags=["Portföy"])
-def delete_avatar_image(user_id: int = Depends(require_owner),
+def delete_avatar_image(request: Request, user_id: int = Depends(require_owner),
                         svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    user = svc.clear_avatar_image(user_id)
+    user = svc.clear_avatar_image(user_id, ip=client_ip(request))
     return {"message": "Profil fotoğrafınız kaldırıldı.", "user": user}
 
 
@@ -812,13 +813,20 @@ def get_avatar_image(user_id: int, svc: PortfolioService = Depends(get_portfolio
 
 
 @app.get("/api/v1/users", tags=["Portföy"])
-def list_users(svc: PortfolioService = Depends(get_portfolio_service)) -> list[dict[str, Any]]:
-    return svc.list_users()
+def list_users(request: Request, svc: PortfolioService = Depends(get_portfolio_service)) -> list[dict[str, Any]]:
+    """Bakiyeler yalnızca oturum sahibinin kendi kaydında döner."""
+    return svc.list_users(viewer_id=token_owner(_bearer(request)))
 
 
 @app.get("/api/v1/users/{user_id}/portfolio", tags=["Portföy"])
-def portfolio(user_id: int, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
-    return svc.get_portfolio(user_id)
+def portfolio(user_id: int, request: Request, svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Hesap sahibi portföyünün tamamını, diğer üyeler yalnızca kamusal görünümü (ağırlık ve yüzdeler) alır."""
+    if token_owner(_bearer(request)) == user_id:
+        return svc.get_portfolio(user_id)
+    public = svc.get_public_portfolio(user_id)
+    for row in public["holdings"]:
+        row["name"] = market_data.asset_info(row["symbol"])["name"]
+    return public
 
 
 @app.get("/api/v1/users/{user_id}/transactions", tags=["Portföy"])
@@ -965,13 +973,18 @@ def leaderboard(limit: int = Query(default=20, ge=1, le=100),
 
 
 # --------------------------------------------------------------------------- güvenlik denetim kaydı (yönetici)
+def _require_admin(request: Request) -> None:
+    """ADMIN_TOKEN tanımsızsa veya `X-Admin-Token` eşleşmiyorsa uç nokta yokmuş gibi 404 döner."""
+    supplied = request.headers.get("X-Admin-Token", "")
+    if not settings.admin_token or not hmac.compare_digest(supplied.encode(), settings.admin_token.encode()):
+        raise StarletteHTTPException(status_code=404)
+
+
 @app.get("/api/v1/security/logs", tags=["Güvenlik"], include_in_schema=False)
 def security_logs(request: Request, limit: int = Query(default=100, ge=1, le=500), event: str | None = None,
                   svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     """Yalnızca ADMIN_TOKEN tanımlıysa ve `X-Admin-Token` başlığı eşleşirse açılır; aksi hâlde 404 döner."""
-    supplied = request.headers.get("X-Admin-Token", "")
-    if not settings.admin_token or not hmac.compare_digest(supplied, settings.admin_token):
-        raise StarletteHTTPException(status_code=404)
+    _require_admin(request)
     rows = svc.security_logs(limit, event)
     return {"count": len(rows), "logs": rows}
 
@@ -980,11 +993,19 @@ def security_logs(request: Request, limit: int = Query(default=100, ge=1, le=500
 def admin_kill_switch(body: KillSwitchBody, request: Request,
                       svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
     """Platform geneli acil durdurma. Yalnızca ADMIN_TOKEN tanımlıysa ve `X-Admin-Token` eşleşirse açılır; aksi hâlde 404."""
-    supplied = request.headers.get("X-Admin-Token", "")
-    if not settings.admin_token or not hmac.compare_digest(supplied, settings.admin_token):
-        raise StarletteHTTPException(status_code=404)
+    _require_admin(request)
     active = svc.set_global_kill_switch(body.active)
     svc.log_event("ACIL_DURDURMA", ip=client_ip(request), detail="Platform acil durdurma " + ("açıldı" if active else "kapatıldı"))
     message = ("Platform genelinde acil durdurma etkinleştirildi; hiçbir emir kabul edilmeyecek." if active
                else "Platform genelinde acil durdurma kapatıldı.")
     return {"message": message, "global_kill_switch": active}
+
+
+@app.delete("/api/v1/admin/users/{user_id}/avatar-image", tags=["Güvenlik"], include_in_schema=False)
+def admin_remove_avatar_image(user_id: int, request: Request,
+                              svc: PortfolioService = Depends(get_portfolio_service)) -> dict[str, Any]:
+    """Uygunsuz profil fotoğrafını kaldırır. Yalnızca ADMIN_TOKEN tanımlıysa ve `X-Admin-Token` eşleşirse açılır."""
+    _require_admin(request)
+    user = svc.admin_remove_avatar_image(user_id, ip=client_ip(request))
+    return {"message": f"{user['username']} kullanıcısının profil fotoğrafı kaldırıldı.", "user_id": user_id,
+            "has_avatar_image": user["has_avatar_image"]}
