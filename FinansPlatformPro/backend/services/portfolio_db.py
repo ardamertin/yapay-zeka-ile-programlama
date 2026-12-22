@@ -275,7 +275,7 @@ def engine_options(url: str) -> dict[str, Any]:
     kwargs: dict[str, Any] = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
-        if url in ("sqlite://", "sqlite:///:memory:"):
+        if shares_one_connection(url):
             kwargs["poolclass"] = StaticPool
     elif url.startswith("postgresql"):
         kwargs.update(
@@ -287,6 +287,40 @@ def engine_options(url: str) -> dict[str, Any]:
             connect_args={"prepare_threshold": None, "connect_timeout": 10, "application_name": settings.app_name},
         )
     return kwargs
+
+
+def shares_one_connection(url: str) -> bool:
+    """Bellek içi SQLite tek bir bağlantıyı (StaticPool) tüm iş parçacıklarıyla paylaşır."""
+    return url in ("sqlite://", "sqlite:///:memory:")
+
+
+class SerializedSession(Session):
+    """Paylaşılan tek bağlantıyı (StaticPool) oturum açıkken kilitleyen oturum.
+
+    StaticPool'da bir iş parçacığının oturumu kapanırken bağlantıda ROLLBACK çalışır; kilit olmazsa başka bir iş
+    parçacığının (ör. arka planda `save_last_price`) yarım kalan işlemini sessizce geri alır ya da sqlite3
+    bağlantısını aynı anda iki iş parçacığı kullanır. Kilit yeniden girilebilir: aynı iş parçacığında iç içe oturum
+    ve `_write_tx` içindeki okuma kilitlenmez. Kilit, oturumu açan iş parçacığında `close()` ile bırakılır."""
+
+    def __init__(self, *args: Any, connection_lock: threading.RLock, **kwargs: Any):
+        connection_lock.acquire()
+        self._connection_lock: threading.RLock | None = connection_lock
+        try:
+            super().__init__(*args, **kwargs)
+        except BaseException:
+            self._release_connection_lock()
+            raise
+
+    def _release_connection_lock(self) -> None:
+        lock, self._connection_lock = self._connection_lock, None
+        if lock is not None:
+            lock.release()
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            self._release_connection_lock()
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -306,6 +340,9 @@ class PortfolioService:
         """`price_provider`/`fx_provider`: gösterim (kalıcı yedek fiyat dönebilir). `order_*`: para hareketi için
         taze fiyat/kur (verilmezse gösterim sağlayıcısı kullanılır; yaş ve yedek denetimi yine uygulanır)."""
         url = normalize_database_url(database_url or settings.database_url)
+        # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
+        # PostgreSQL'de satır kilitleri (FOR UPDATE) eşzamanlılığı korur; ek süreç kilidi gerekmez.
+        self._write_lock: threading.RLock | None = threading.RLock() if url.startswith("sqlite") else None
         self.engine = create_engine(url, **engine_options(url))
         if url.startswith("sqlite"):
             @event.listens_for(self.engine, "connect")
@@ -313,7 +350,11 @@ class PortfolioService:
                 dbapi_conn.execute("PRAGMA foreign_keys=ON")
         Base.metadata.create_all(self.engine)
         self._migrate()
-        self.SessionLocal = sessionmaker(self.engine, expire_on_commit=False)
+        if shares_one_connection(url):
+            self.SessionLocal = sessionmaker(self.engine, class_=SerializedSession, expire_on_commit=False,
+                                             connection_lock=self._write_lock)
+        else:
+            self.SessionLocal = sessionmaker(self.engine, expire_on_commit=False)
         self.price_provider = price_provider
         self.fx_provider = fx_provider
         self.eur_provider = eur_provider
@@ -325,9 +366,6 @@ class PortfolioService:
         self._failed_logins: dict[str, list[float]] = {}
         self._token_versions: dict[int, tuple[int, float]] = {}
         self._login_lock = threading.Lock()
-        # SQLite 'SELECT ... FOR UPDATE' desteklemez: tüm para hareketleri süreç içi tek yazma kilidiyle sıralanır.
-        # PostgreSQL'de satır kilitleri (FOR UPDATE) eşzamanlılığı korur; ek süreç kilidi gerekmez.
-        self._write_lock: threading.RLock | None = threading.RLock() if url.startswith("sqlite") else None
 
     @contextmanager
     def _write_tx(self, invalidate: bool = True) -> Iterator[Session]:
@@ -972,6 +1010,11 @@ class PortfolioService:
                     row.price, row.currency, row.fetched_at = _d(price).quantize(PRICE), currency[:8], fetched_at
         except Exception as exc:  # eşzamanlı ilk yazma (IntegrityError) veya altyapı hatası
             logger.info("Son fiyat yazılamadı %s: %s", symbol, exc)
+
+    def ping(self) -> None:
+        """Sağlık kontrolü: veritabanına basit bir sorgu gönderir (hata yukarı iletilir)."""
+        with self.SessionLocal() as session:
+            session.execute(text("SELECT 1"))
 
     def load_last_price(self, symbol: str) -> dict[str, Any] | None:
         with self.SessionLocal() as session:
