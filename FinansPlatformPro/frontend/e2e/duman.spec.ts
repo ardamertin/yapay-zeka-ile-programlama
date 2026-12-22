@@ -1,16 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { APP_NAME, CREDENTIALS, installFakeApi } from "./fakeApi";
 
-/** Sekme adı → modül gerçekten çizildiğinde görünen kart başlıkları. */
-const MODULES: [tab: string, headings: string[]][] = [
-  ["Canlı Piyasa", ["Türk Hava Yolları", "Deneysel Model Sinyali — Etken Kırılımı", "Monte Carlo Risk Konisi"]],
-  ["Isı Haritası", ["Küresel Isı Haritası", "Deneysel Sinyal Radarı — Skoru En Yüksek 5"]],
-  ["Alım-Satım", ["Emir Girişi", "Açık Pozisyonlar", "İşlem Geçmişi"]],
-  ["İşlem Merkezi", ["Durum Şeridi", "Acil Durdurma", "Onay Bekleyen Emirler"]],
-  ["Strateji Testi", ["Strateji Testi"]],
-  ["Model Karnesi", ["Fiyat yönü sinyallerinin isabeti", "Risk (VaR) tahmininin doğruluğu"]],
-  ["Markowitz", ["Optimizasyon Laboratuvarı", "Önerilen Portföy Dağılımı"]],
-  ["Yatırımcı Ligi", ["Yatırımcı Ligi"]],
+/** Sekme adı → kart başlıkları ve yalnızca veri geldikten sonra çizilen metinler (başlıklar yüklenirken de görünür). */
+const MODULES: { tab: string; headings: string[]; content: string[] }[] = [
+  { tab: "Canlı Piyasa", headings: ["Türk Hava Yolları", "Deneysel Model Sinyali — Etken Kırılımı", "Monte Carlo Risk Konisi"],
+    content: ["Yatay seyir.", "Simülasyon özeti."] },
+  { tab: "Isı Haritası", headings: ["Küresel Isı Haritası", "Deneysel Sinyal Radarı — Skoru En Yüksek 5"], content: ["NVDA", "Türk Hava Yolları"] },
+  { tab: "Alım-Satım", headings: ["Emir Girişi", "Açık Pozisyonlar", "İşlem Geçmişi"], content: ["Ort. Maliyet", "Henüz bir işleminiz bulunmuyor."] },
+  { tab: "İşlem Merkezi", headings: ["Durum Şeridi", "Acil Durdurma", "Onay Bekleyen Emirler"], content: ["Şu anda onayınızı bekleyen bir emir yok.", "DEMO"] },
+  { tab: "Strateji Testi", headings: ["Strateji Testi"], content: ["Testi Çalıştır"] },
+  { tab: "Model Karnesi", headings: ["Fiyat yönü sinyallerinin isabeti", "Risk (VaR) tahmininin doğruluğu"], content: ["Yatırım tavsiyesi değildir."] },
+  { tab: "Markowitz", headings: ["Optimizasyon Laboratuvarı", "Önerilen Portföy Dağılımı"], content: ["THYAO"] },
+  { tab: "Yatırımcı Ligi", headings: ["Yatırımcı Ligi"], content: ["@duman_testi"] },
 ];
 
 async function login(page: Page, password = CREDENTIALS.password) {
@@ -36,7 +37,7 @@ test("giriş yapılır ve 8 modülün tamamı açılır", async ({ page, baseURL
 
   const nav = page.getByRole("navigation", { name: "Terminal modülleri" });
   await expect(nav.getByRole("button")).toHaveCount(MODULES.length);
-  for (const [tab, headings] of MODULES) {
+  for (const { tab, headings, content } of MODULES) {
     await test.step(tab, async () => {
       const button = nav.getByRole("button", { name: tab });
       await button.click();
@@ -44,7 +45,10 @@ test("giriş yapılır ve 8 modülün tamamı açılır", async ({ page, baseURL
       for (const name of headings) {
         await expect(page.getByRole("main").getByRole("heading", { name, exact: true })).toBeVisible();
       }
-      await expect(page.getByRole("main").getByText(/yükleniyor…/)).toHaveCount(0);
+      for (const text of content) {
+        await expect(page.getByRole("main").getByText(text).first()).toBeVisible();
+      }
+      await expect(page.getByRole("main").getByText(/yükleniyor…|hesaplanıyor…/)).toHaveCount(0);
     });
   }
   expect(problems).toEqual([]);
