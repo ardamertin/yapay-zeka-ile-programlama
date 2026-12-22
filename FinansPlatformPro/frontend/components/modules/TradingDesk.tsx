@@ -8,8 +8,7 @@ import { api, errorMessage, type MessageResponse, type Quote, type Transaction }
 import { useFetch, useReloadOnChange } from "@/lib/hooks";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
 import { dateTime, money, num, parseInput, pct, price, qty, trendClass } from "@/lib/format";
-import { CachedDataTag } from "@/components/CachedDataTag";
-import { OfflineOrderNote } from "@/components/CachedDataTag";
+import { CachedDataTag, OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
 import { WHOLE_LOT_RULE, isWholeLotSymbol, lotProblem, lotsForAmount } from "@/lib/trading";
 import { FALLBACK_PRICE_NOTE, orderResultMessage, priceTime } from "@/lib/priceTime";
@@ -186,7 +185,7 @@ function Line({ label, value }: { label: string; value: string }) {
 function Positions() {
   const { user, portfolio, selectAsset } = useApp();
   return (
-    <Card title="Açık Pozisyonlar" icon={<Briefcase className="size-4 text-electric" />}>
+    <Card title="Açık Pozisyonlar" icon={<Briefcase className="size-4 text-electric" />} badge={<CachedDataTag state={{ data: user ? portfolio : null }} />}>
       {!user ? (
         <Empty text="Pozisyonlarınızı görmek için giriş yapın." icon={<Lock className="size-5" />} />
       ) : !portfolio ? (
@@ -256,10 +255,10 @@ function TransactionHistory() {
   const tx = useFetch<Transaction[]>(user ? `/api/v1/users/${user.id}/transactions?limit=50` : null);
   useReloadOnChange(portfolioVersion, tx.reload);
   return (
-    <Card title="İşlem Geçmişi" icon={<History className="size-4 text-electric" />}>
+    <Card title="İşlem Geçmişi" icon={<History className="size-4 text-electric" />} badge={<CachedDataTag state={tx} />}>
       {tx.loading && !tx.data ? (
         <Loading />
-      ) : tx.error ? (
+      ) : tx.error && !tx.data ? (
         <ErrorNote text={tx.error} onRetry={tx.reload} />
       ) : !tx.data?.length ? (
         <Empty text="Henüz bir işleminiz bulunmuyor." icon={<Receipt className="size-5" />} />

@@ -264,7 +264,7 @@ function TickerSearch({ onPick }: { onPick: (a: { symbol: string; name: string }
 }
 
 function XaiPanel({ symbol }: { symbol: string }) {
-  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
+  const { data, error, loading, refreshing, reload } = useFetch<Explain>(`/api/v1/ai/explain/${encodeURIComponent(symbol)}`);
   const pending = Boolean(data?.sentiment_pending);
   // Haber duygusu sunucuda arka planda hesaplanıyor: birkaç saniye sonra kararı sessizce güncelle.
   useEffect(() => {
@@ -273,7 +273,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
     return () => clearTimeout(t);
   }, [pending, reload, data]);
   return (
-    <Card title="Deneysel Model Sinyali — Etken Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />} badge={<CachedDataTag state={{ fromCache, error }} />}>
+    <Card title="Deneysel Model Sinyali — Etken Kırılımı" icon={<BrainCircuit className="size-4 text-electric" />} badge={<CachedDataTag state={{ data, error }} />}>
       {loading ? (
         <SkeletonLines lines={5} label="Model sinyali hesaplanıyor…" />
       ) : error ? (
@@ -334,7 +334,7 @@ function XaiPanel({ symbol }: { symbol: string }) {
 
 function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null }) {
   const [horizon, setHorizon] = useState(30);
-  const { data, error, loading, fromCache, reload } = useFetch<Forecast>(`/api/v1/ai/forecast/${encodeURIComponent(symbol)}?horizon=${horizon}&investment=10000`);
+  const { data, error, loading, reload } = useFetch<Forecast>(`/api/v1/ai/forecast/${encodeURIComponent(symbol)}?horizon=${horizon}&investment=10000`);
   const { data: scorecard } = useFetch<ModelScorecard>("/api/v1/model-karnesi");
   const varNote = varMeasuredNote(scorecard?.var_levels);
   const history = useMemo(
@@ -345,7 +345,7 @@ function RiskPanel({ symbol, chart }: { symbol: string; chart: ChartData | null 
   return (
     <Card
       title="Monte Carlo Risk Konisi"
-      badge={<CachedDataTag state={{ fromCache, error }} />}
+      badge={<CachedDataTag state={{ data, error }} />}
       icon={<Gauge className="size-4 text-electric" />}
       action={
         <select className="input w-auto py-1 text-xs" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))} aria-label="Tahmin ufku">

@@ -80,12 +80,12 @@ function ArticleRow({ a }: { a: NewsArticle }) {
 }
 
 export function NewsSentimentCard({ symbol }: { symbol: string }) {
-  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
+  const { data, error, loading, refreshing, reload } = useFetch<Sentiment>(`/api/v1/ai/sentiment/${encodeURIComponent(symbol)}`, 5 * 60_000);
 
   return (
     <Card
       title="Canlı Haber & Duygu Analizi"
-      badge={<CachedDataTag state={{ fromCache, error }} />}
+      badge={<CachedDataTag state={{ data, error }} />}
       icon={<Newspaper className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-500">

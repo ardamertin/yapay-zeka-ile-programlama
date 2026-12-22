@@ -4,8 +4,8 @@ import { History } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { CACHED_DATA_TITLE, cachedDataLabel } from "@/lib/dataStatus";
 
-/** Kart başlığında "Son alınan veri gösteriliyor" etiketi: veri önbellekten geliyor ve güncellenemedi. */
-export function CachedDataTag({ state }: { state: { fromCache: boolean; error?: string | null } }) {
+/** Kart başlığında "Son alınan veri gösteriliyor" etiketi: ekrandaki veri güncellenemiyor (istek başarısız ya da sunucu yok). */
+export function CachedDataTag({ state }: { state: { data: unknown; error?: string | null } }) {
   const { backendOnline } = useApp();
   const label = cachedDataLabel({ ...state, online: backendOnline });
   if (!label) return null;
