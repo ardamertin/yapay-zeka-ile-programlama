@@ -1,7 +1,7 @@
 // Ağa çıkmayan birim testi: `npm test` (Node yerleşik test koşucusu, TypeScript tip ayıklamasıyla).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailyLossUsage, isStaleData } from "./trading.ts";
+import { WHOLE_LOT_RULE, dailyLossUsage, isStaleData, isWholeLotSymbol, lotProblem, lotsForAmount } from "./trading.ts";
 
 test("kârlı günlerde kullanım oranı sıfırdır", () => {
   assert.deepEqual(dailyLossUsage(1500, 10000), { usedTry: 0, usedPct: 0 });
@@ -38,4 +38,21 @@ test("hata yoksa veri eski kabul edilmez", () => {
 
 test("hata var ama hiç veri yoksa eski kabul edilmez (gösterilecek eski bilgi yok)", () => {
   assert.equal(isStaleData("hata", null), false);
+});
+
+test("BIST sembollerinde tutar tam lota aşağı yuvarlanır, diğerlerinde kesirli kalır", () => {
+  assert.equal(isWholeLotSymbol("thyao.is"), true);
+  assert.equal(isWholeLotSymbol("NVDA"), false);
+  assert.equal(lotsForAmount("THYAO.IS", 1000, 300), 3);
+  assert.equal(lotsForAmount("THYAO.IS", 299, 300), 0);
+  assert.equal(lotsForAmount("THYAO.IS", 30.3, 10.1), 3); // kayan nokta artığı bir lot eksiltmez
+  assert.equal(lotsForAmount("NVDA", 50, 100), 0.5);
+});
+
+test("kesirli BIST lotu uyarı verir; eldeki kesirli pozisyonun tamamı satılabilir", () => {
+  assert.equal(lotProblem("THYAO.IS", 1.5), WHOLE_LOT_RULE);
+  assert.equal(lotProblem("THYAO.IS", 2), null);
+  assert.equal(lotProblem("THYAO.IS", 10.5, 10.5), null);
+  assert.equal(lotProblem("THYAO.IS", 0.5, 10.5), WHOLE_LOT_RULE);
+  assert.equal(lotProblem("BTC-USD", 0.01), null);
 });

@@ -61,7 +61,7 @@ def test_kill_switch_endpoint_blocks_buy_sell_and_copy(client):
     r = client.post(f"/api/v1/users/{uid}/kill-switch", json={"active": True}, headers=headers)
     assert r.status_code == 200 and r.json()["kill_switch"] is True and "etkinleştirildi" in r.json()["message"]
     assert client.get(f"/api/v1/users/{uid}/trading-settings", headers=headers).json()["kill_switch"] is True
-    for path, body in (("buy", {"symbol": "THYAO.IS", "amount": 100}), ("sell", {"symbol": "THYAO.IS", "sell_all": True}),
+    for path, body in (("buy", {"symbol": "THYAO.IS", "amount": 1000}), ("sell", {"symbol": "THYAO.IS", "sell_all": True}),
                        ("copy", {"leader_id": leader})):
         r = client.post(f"/api/v1/users/{uid}/{path}", json=body, headers=headers)
         assert r.status_code == 422 and "acil durdurma etkin" in r.json()["detail"], path
@@ -122,7 +122,7 @@ def test_admin_kill_switch_requires_token_and_halts_platform(client, monkeypatch
     ok = client.post("/api/v1/admin/kill-switch", json={"active": True},
                      headers={**NO_AUTH, "X-Admin-Token": "yonetici-anahtari"})
     assert ok.status_code == 200 and ok.json()["global_kill_switch"] is True
-    r = client.post(f"/api/v1/users/{uid}/buy", json={"symbol": "THYAO.IS", "amount": 100}, headers=headers)
+    r = client.post(f"/api/v1/users/{uid}/buy", json={"symbol": "THYAO.IS", "amount": 1000}, headers=headers)
     assert r.status_code == 422 and "Platform genelinde" in r.json()["detail"]
     assert any(e["event"] == "ACIL_DURDURMA" for e in main.app.state.portfolio.security_logs())
 

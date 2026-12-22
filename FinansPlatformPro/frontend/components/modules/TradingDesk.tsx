@@ -11,6 +11,7 @@ import { dateTime, money, num, parseInput, pct, price, qty, trendClass } from "@
 import { CachedDataTag } from "@/components/CachedDataTag";
 import { OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
+import { WHOLE_LOT_RULE, isWholeLotSymbol, lotProblem, lotsForAmount } from "@/lib/trading";
 import { FALLBACK_PRICE_NOTE, orderResultMessage, priceTime } from "@/lib/priceTime";
 
 const TRADABLE = new Set(["TRY", "USD"]);
@@ -44,7 +45,8 @@ function OrderTicket() {
   const tradable = TRADABLE.has(currency);
   const value = parseInput(text);
   const holding = portfolio?.holdings.find((h) => h.symbol === selected.symbol);
-  const lots = value && q?.price ? (mode === "lot" ? value : value / q.price) : null;
+  const lots = value && q?.price ? (mode === "lot" ? value : lotsForAmount(selected.symbol, value, q.price)) : null;
+  const wholeLots = isWholeLotSymbol(selected.symbol);
   const total = lots && q?.price ? lots * q.price : null;
   const available = portfolio && tradable ? portfolio.user.balances[currency as "TRY" | "USD"] : null;
 
@@ -53,6 +55,13 @@ function OrderTicket() {
     if (!sellAll && (!value || value <= 0)) {
       notify("Lütfen geçerli bir lot miktarı veya tutar girin.", "error");
       return;
+    }
+    if (!sellAll && lots != null) {
+      const problem = lots === 0 ? `${WHOLE_LOT_RULE} Girilen tutar 1 lot için yeterli değil.` : lotProblem(selected.symbol, lots, side === "sat" ? holding?.quantity : undefined);
+      if (problem) {
+        notify(problem, "error");
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -122,20 +131,20 @@ function OrderTicket() {
             {(["lot", "tutar"] as const).map((m) => (
               <label key={m} className="flex cursor-pointer items-center gap-1.5 text-slate-300 max-lg:min-h-10">
                 <input type="radio" className="accent-electric" checked={mode === m} onChange={() => setMode(m)} />
-                {m === "lot" ? "Lot miktarı (kesirli)" : `Tutar (${currency})`}
+                {m === "lot" ? wholeLots ? "Lot miktarı (tam sayı)" : "Lot miktarı (kesirli)" : `Tutar (${currency})`}
               </label>
             ))}
           </div>
           <input
             className="input font-mono"
-            inputMode="decimal"
+            inputMode={mode === "lot" && wholeLots ? "numeric" : "decimal"}
             aria-label={mode === "lot" ? "Lot miktarı" : `Tutar (${currency})`}
-            placeholder={mode === "lot" ? "ör. 0,25" : "ör. 5.000"}
+            placeholder={mode === "lot" ? (wholeLots ? "ör. 10" : "ör. 0,25") : "ör. 5.000"}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
           <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-night/50 p-3 text-xs">
-            <Line label="Tahmini lot" value={lots ? qty(lots) : "—"} />
+            <Line label="Tahmini lot" value={lots != null ? qty(lots) : "—"} />
             <Line label="Tahmini tutar" value={total ? money(total, currency) : "—"} />
             <Line label="Fiyat zamanı" value={priceTime(q?.price_as_of) ?? "—"} />
             {side === "al" ? (
@@ -156,7 +165,9 @@ function OrderTicket() {
           </div>
           <OfflineOrderNote note={offlineNote} className="mt-2" />
           {q?.price_stale && <p className="mt-2 text-[11px] text-amber-300">{FALLBACK_PRICE_NOTE}</p>}
-          <p className="mt-2 text-[11px] text-slate-500">Emirler anlık piyasa fiyatından, en az 0,000001 lot hassasiyetle gerçekleşir.</p>
+          <p className="mt-2 text-[11px] text-slate-500">{wholeLots
+              ? `Emirler anlık piyasa fiyatından gerçekleşir. ${WHOLE_LOT_RULE} Tutarla alımda lot aşağı yuvarlanır.`
+              : "Emirler anlık piyasa fiyatından, en az 0,000001 lot hassasiyetle gerçekleşir."}</p>
         </>
       )}
     </Card>

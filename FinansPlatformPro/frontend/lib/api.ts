@@ -291,6 +291,13 @@ export interface Portfolio {
     return_pct: number;
   };
 }
+/** Hesap sahibi olmayanlara dönen kamusal görünüm; tutar, lot ve bakiye alanları yalnızca sahibinin yanıtında bulunur. */
+export type PublicHoldingKey = "symbol" | "currency" | "weight_pct" | "unrealized_pnl_pct" | "price_stale" | "price_as_of";
+export interface PortfolioView {
+  user?: User;
+  holdings: (Pick<Holding, PublicHoldingKey> & Partial<Omit<Holding, PublicHoldingKey>> & { name?: string })[];
+  totals: Pick<Portfolio["totals"], "return_pct"> & Partial<Portfolio["totals"]>;
+}
 export interface Transaction {
   id: number;
   kind: string;

@@ -247,7 +247,7 @@ def test_position_limit_uses_current_portfolio(orders, uid):
     orders.submit(uid, "THYAO.IS", "AL", amount=50000)
     orders.submit(uid, "THYAO.IS", "AL", amount=50000)
     with pytest.raises(OrderRejected, match="portföyünüzün"):
-        orders.submit(uid, "THYAO.IS", "AL", amount=10000.01)
+        orders.submit(uid, "THYAO.IS", "AL", amount=11000)
     at_limit = orders.price_order(uid, "THYAO.IS", "AL", amount=10000)  # tam %25 (nakit bittiği için yalnızca değerlendirilir)
     assert orders.assess(uid, at_limit).approved
 
