@@ -69,6 +69,10 @@ class Settings:
     rate_limit_trade: int = int(os.getenv("RATE_LIMIT_TRADE", "30"))
     rate_limit_ai: int = int(os.getenv("RATE_LIMIT_AI", "40"))
     rate_limit_password: int = int(os.getenv("RATE_LIMIT_PASSWORD", "5"))  # şifre değiştirme (her deneme PBKDF2)
+    # Okuma kovaları: yoğun bir oturum dakikada ≈64 piyasa ve ≈31 diğer GET isteği atar (hesap: PR açıklaması).
+    # Varsayılanlar bunun 5 katından fazladır; aynı ağı (okul/ev) paylaşan birkaç kişi tek IP'den girebilir.
+    rate_limit_piyasa: int = int(os.getenv("RATE_LIMIT_PIYASA", "360"))  # /api/v1/market/*
+    rate_limit_okuma: int = int(os.getenv("RATE_LIMIT_OKUMA", "240"))    # diğer GET uçları (portföy, lig, geçmiş, karne)
 
     # Veritabanı bağlantı havuzu (yalnızca PostgreSQL)
     db_pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
