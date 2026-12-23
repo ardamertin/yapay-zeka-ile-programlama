@@ -51,8 +51,6 @@ export interface FetchState<T> {
   loading: boolean;
   /** Önbellekteki veri gösterilirken arka planda güncel veri çekiliyor. */
   refreshing: boolean;
-  /** Gösterilen veri bu oturumun önbelleğinden geliyor; güncel yanıt henüz alınmadı. */
-  fromCache: boolean;
   reload: () => void;
 }
 
@@ -64,7 +62,6 @@ export interface FetchState<T> {
 export function useFetch<T>(path: string | null, refreshMs?: number, options: { cache?: boolean } = {}): FetchState<T> {
   const useCache = options.cache !== false;
   const [data, setData] = useState<T | null>(() => (path && useCache ? (readCache<T>(path)?.value ?? null) : null));
-  const [fromCache, setFromCache] = useState(() => data !== null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(Boolean(path));
   const [tick, setTick] = useState(0);
@@ -74,13 +71,11 @@ export function useFetch<T>(path: string | null, refreshMs?: number, options: { 
   useEffect(() => {
     if (!path) {
       setData(null);
-      setFromCache(false);
       return;
     }
     if (useCache) {
       const cached = readCache<T>(path);
       setData(cached ? cached.value : null);
-      setFromCache(cached !== null);
     }
   }, [path, useCache]);
 
@@ -95,7 +90,6 @@ export function useFetch<T>(path: string | null, refreshMs?: number, options: { 
     api<T>(path, { signal: ctrl.signal })
       .then((d) => {
         setData(d);
-        setFromCache(false);
         if (useCache) writeCache(path, d);
       })
       .catch((err) => {
@@ -114,5 +108,5 @@ export function useFetch<T>(path: string | null, refreshMs?: number, options: { 
     return () => clearInterval(t);
   }, [path, refreshMs, reload]);
 
-  return { data, error, loading: pending && data === null, refreshing: pending && data !== null, fromCache: fromCache && data !== null, reload };
+  return { data, error, loading: pending && data === null, refreshing: pending && data !== null, reload };
 }

@@ -13,6 +13,7 @@ import {
   api, errorMessage, type AutomationLevel, type MessageResponse, type OrderRecord, type OrderStatus,
   type OrdersResponse, type TradingSettings,
 } from "@/lib/api";
+import { CachedDataTag } from "@/components/CachedDataTag";
 import { useFetch } from "@/lib/hooks";
 import { dateTime, money, pct, qty } from "@/lib/format";
 import { dailyLossUsage, isStaleData } from "@/lib/trading";
@@ -481,6 +482,7 @@ function OrderHistory({ userId }: { userId: number }) {
     <Card
       title="Emir Geçmişi (Denetim Kaydı)"
       icon={<HistoryIcon className="size-4 text-electric" />}
+      badge={<CachedDataTag state={history} />}
       action={
         <select
           className="input w-auto py-1.5 text-xs"

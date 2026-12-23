@@ -105,7 +105,7 @@ function Legend() {
 
 function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: string }) => void }) {
   // Tüm katalog tek istekte sunucuda taranır (IP başına AI hız sınırına takılmamak için).
-  const { data, error, loading, refreshing, fromCache, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
+  const { data, error, loading, refreshing, reload } = useFetch<Radar>("/api/v1/ai/radar?limit=5");
   // Haber duyguları sunucuda hazırlanırken geçici sonuç gösterilir; hazır olunca radar sessizce güncellenir.
   const pending = Boolean(data?.sentiment_pending);
   useEffect(() => {
@@ -118,7 +118,7 @@ function OpportunityRadar({ onOpen }: { onOpen: (a: { symbol: string; name: stri
   return (
     <Card
       title="Deneysel Sinyal Radarı — Skoru En Yüksek 5"
-      badge={<CachedDataTag state={{ fromCache, error }} />}
+      badge={<CachedDataTag state={{ data, error }} />}
       icon={<RadarIcon className="size-4 text-electric" />}
       action={
         <div className="flex items-center gap-3 text-xs text-slate-400">

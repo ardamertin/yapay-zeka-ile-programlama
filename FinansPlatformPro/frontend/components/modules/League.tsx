@@ -9,8 +9,7 @@ import { api, errorMessage, type PortfolioView, type Ranking } from "@/lib/api";
 import { useFetch, useReloadOnChange } from "@/lib/hooks";
 import { money, pct, trendClass } from "@/lib/format";
 import { STALE_PRICE_TAG, STALE_PRICE_TAG_TITLE, isPriceStale, stalePriceWarning } from "@/lib/stalePrice";
-import { CachedDataTag } from "@/components/CachedDataTag";
-import { OfflineOrderNote } from "@/components/CachedDataTag";
+import { CachedDataTag, OfflineOrderNote } from "@/components/CachedDataTag";
 import { offlineOrderNote } from "@/lib/dataStatus";
 import { orderResultMessage } from "@/lib/priceTime";
 

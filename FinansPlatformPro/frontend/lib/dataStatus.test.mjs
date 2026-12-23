@@ -2,18 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CACHED_DATA_LABEL, OFFLINE_ORDER_NOTE, cachedDataLabel, isReachable, offlineOrderNote, tabScrollLeft } from "./dataStatus.ts";
 
-test("güncel veri gösterilirken etiket yok", () => {
-  assert.equal(cachedDataLabel({ fromCache: false }), null);
-  assert.equal(cachedDataLabel({ fromCache: false, error: "Hata", online: false }), null);
+test("güncel veri gösterilirken ve arka planda yenilenirken etiket yok", () => {
+  assert.equal(cachedDataLabel({ data: [1] }), null);
+  assert.equal(cachedDataLabel({ data: [1], error: null, online: true }), null);
 });
 
-test("önbellek verisi yenilenirken etiket yok", () => {
-  assert.equal(cachedDataLabel({ fromCache: true, error: null, online: true }), null);
+test("ekranda veri yokken etiket yok", () => {
+  assert.equal(cachedDataLabel({ data: null, error: "Hata", online: false }), null);
+  assert.equal(cachedDataLabel({ data: undefined, online: false }), null);
 });
 
-test("güncel istek başarısızsa ya da sunucu yoksa önbellek etiketi gösterilir", () => {
-  assert.equal(cachedDataLabel({ fromCache: true, error: "Sunucuya bağlanılamadı." }), CACHED_DATA_LABEL);
-  assert.equal(cachedDataLabel({ fromCache: true, online: false }), CACHED_DATA_LABEL);
+test("sunucu sonradan düşerse bu ekranda alınmış veri de etiketlenir, dönünce etiket kalkar", () => {
+  const data = { price: 300 };
+  assert.equal(cachedDataLabel({ data, error: null, online: true }), null);
+  assert.equal(cachedDataLabel({ data, error: null, online: false }), CACHED_DATA_LABEL);
+  assert.equal(cachedDataLabel({ data, error: "Sunucuya bağlanılamadı.", online: true }), CACHED_DATA_LABEL);
+  assert.equal(cachedDataLabel({ data, error: null, online: true }), null);
   assert.equal(CACHED_DATA_LABEL, "Son alınan veri gösteriliyor");
 });
 

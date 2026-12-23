@@ -1,15 +1,15 @@
 // Veri ve bağlantı durumu: önbellekten gösterilen veri etiketi, sunucuya ulaşılamazken emir kilidi, mobil sekme kaydırma.
 export const CACHED_DATA_LABEL = "Son alınan veri gösteriliyor";
-export const CACHED_DATA_TITLE = "Güncel veri alınamadı; bu oturumda en son alınan veri gösteriliyor.";
+export const CACHED_DATA_TITLE = "Güncel veri alınamadı; en son alınan veri gösteriliyor.";
 export const OFFLINE_ORDER_NOTE = "Sunucuya ulaşılamıyor; emir verilemez.";
 
 /**
- * Ekrandaki veri `sessionStorage` önbelleğinden geliyor ve güncel istek başarısız olduysa
- * (ya da sunucuya ulaşılamıyorsa) etiket metni, aksi hâlde null.
- * Önbellek verisi arka planda yenilenirken etiket gösterilmez; yenileme başarılı olursa veri zaten günceldir.
+ * Ekrandaki veri (önbellekten ya da bu ekranda daha önce alınmış) güncellenemiyorsa etiket metni, aksi hâlde null:
+ * son istek başarısız olduysa veya sunucuya artık ulaşılamıyorsa. Ekranda veri yokken etiket gösterilmez
+ * (kart kendi hata/yükleme durumunu gösterir); arka planda sorunsuz yenilenirken de gösterilmez.
  */
-export function cachedDataLabel(state: { fromCache: boolean; error?: string | null; online?: boolean }): string | null {
-  if (!state.fromCache) return null;
+export function cachedDataLabel(state: { data: unknown; error?: string | null; online?: boolean }): string | null {
+  if (state.data == null) return null;
   return state.error || state.online === false ? CACHED_DATA_LABEL : null;
 }
 
