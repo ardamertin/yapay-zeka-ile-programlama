@@ -39,6 +39,9 @@ CURRENCIES = ("TRY", "USD")
 # sembol -> (fiyat, para birimi) veya (fiyat, para birimi, {"as_of": ISO zaman, "stale": kalıcı yedek mi})
 PriceProvider = Callable[[str], tuple]
 FxProvider = Callable[[], float]                   # USD/TRY (veya EUR/TRY) kuru
+# Yazma kilidinin içinde çağrılan risk kontrolleri; reddederse hata yükseltir ve işlem geri alınır
+OrderRiskCheck = Callable[[Session, "User", Decimal, str], None]  # (oturum, kilitli kullanıcı, tutar, para birimi)
+BulkRiskCheck = Callable[[Session, "User"], None]
 
 # Soğuk portföy isteğinde kur ve fiyatlar paralel çekilir (dış indirme sınırı market_data içinde ayrıca uygulanır)
 _fetch_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="portfoy-fiyat")
@@ -62,6 +65,13 @@ class PriceInfo:
     @property
     def as_of_iso(self) -> str | None:
         return self.as_of.isoformat() if self.as_of else None
+
+
+@dataclass(frozen=True)
+class RiskQuotes:
+    """Risk değerlendirmesinin kilitten ÖNCE çekilen kur ve fiyatları (kilit içinde ağ çağrısı yapılmaz)."""
+    rate: Decimal
+    prices: dict[str, PriceInfo | None]
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -784,12 +794,16 @@ class PortfolioService:
         return received
 
     # ---------------------------------------------------------------- alım / satım
-    def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None, ip: str | None = None) -> dict[str, Any]:
+    def buy(self, user_id: int, symbol: str, quantity: Any = None, amount: Any = None, ip: str | None = None,
+            risk_check: OrderRiskCheck | None = None) -> dict[str, Any]:
+        """`risk_check` kullanıcı satırı kilitliyken, para hareketinden hemen önce çağrılır."""
         info = self._order_price(symbol)
         price, currency, as_of = info.price, info.currency, info.as_of or _now()
         qty = resolve_buy_quantity(symbol, price, quantity, amount)
         with self._write_tx() as session:
             user = self._locked_user(session, user_id)
+            if risk_check is not None:
+                risk_check(session, user, qty * price, currency)
             holding = self._buy_locked(session, user, symbol, qty, price, currency, price_as_of=as_of)
             cost = _money(qty * price)
             result = {
@@ -825,7 +839,9 @@ class PortfolioService:
         session.flush()
         return holding
 
-    def sell(self, user_id: int, symbol: str, quantity: Any = None, sell_all: bool = False, ip: str | None = None) -> dict[str, Any]:
+    def sell(self, user_id: int, symbol: str, quantity: Any = None, sell_all: bool = False, ip: str | None = None,
+             risk_check: OrderRiskCheck | None = None) -> dict[str, Any]:
+        """`risk_check` kullanıcı satırı kilitliyken, para hareketinden hemen önce çağrılır."""
         info = self._order_price(symbol)
         price, currency, as_of = info.price, info.currency, info.as_of or _now()
         with self._write_tx() as session:
@@ -844,6 +860,8 @@ class PortfolioService:
                 raise PortfolioError("İşlem miktarı en az 0,000001 lot olmalıdır.")
             if qty > holding.quantity:
                 raise PortfolioError(f"Yetersiz lot. Portföyünüzde {_fmt_qty(holding.quantity)} lot {symbol} bulunuyor.")
+            if risk_check is not None:
+                risk_check(session, user, qty * price, currency)
             proceeds = _money(qty * price)
             pnl = _money((price - holding.avg_cost) * qty)
             attr = self._balance_attr(currency)
@@ -984,7 +1002,8 @@ class PortfolioService:
         return rows[:limit]
 
     # ---------------------------------------------------------------- portföy kopyalama
-    def copy_portfolio(self, follower_id: int, leader_id: int | None = None, ip: str | None = None) -> dict[str, Any]:
+    def copy_portfolio(self, follower_id: int, leader_id: int | None = None, ip: str | None = None,
+                       risk_check: BulkRiskCheck | None = None) -> dict[str, Any]:
         """Liderin varlık ağırlıklarını takipçinin nakit gücüyle orantılı olarak kopyalar (tek işlem, atomik).
         Fiyatlar ve kur yazma kilidinden ÖNCE ve yalnızca taze canlı kaynaktan alınır; biri alınamazsa hiçbir bacak
         gerçekleşmez (503)."""
@@ -1007,6 +1026,8 @@ class PortfolioService:
                 self._locked_user(session, uid)
             leader = session.get(User, leader_id)
             follower = session.get(User, follower_id)
+            if risk_check is not None:
+                risk_check(session, follower)
             # Bu arada lidere yeni sembol eklendiyse o da yalnızca emir fiyatıyla değerlenir
             leader_val = self._valuate(leader, list(leader.holdings), rate, prices, lookup=self._order_price)
             if not leader_val["holdings"]:
@@ -1188,8 +1209,12 @@ class PortfolioService:
 
     def global_kill_switch(self) -> bool:
         with self.SessionLocal() as session:
-            flag = session.get(SystemFlag, GLOBAL_KILL_SWITCH)
-            return flag is not None and flag.value == "1"
+            return self._global_kill_switch(session)
+
+    @staticmethod
+    def _global_kill_switch(session: Session) -> bool:
+        flag = session.get(SystemFlag, GLOBAL_KILL_SWITCH)
+        return flag is not None and flag.value == "1"
 
     def set_global_kill_switch(self, active: bool) -> bool:
         with self._write_tx() as session:
@@ -1202,19 +1227,49 @@ class PortfolioService:
 
     def realized_pnl_since(self, user_id: int, since: datetime | None = None) -> Decimal:
         """Verilen andan (varsayılan: bugün 00:00 Türkiye saati) bu yana gerçekleşen kâr/zararın TL karşılığı (USD güncel kurla)."""
-        since = since or start_of_trading_day()
         with self.SessionLocal() as session:
-            rows = session.execute(
-                select(Transaction.currency, func.coalesce(func.sum(Transaction.realized_pnl), 0))
-                .where(Transaction.user_id == user_id, Transaction.kind == "SATIS", Transaction.created_at >= since)
-                .group_by(Transaction.currency)
-            ).all()
-        total = Decimal(0)
-        for currency, pnl in rows:
-            pnl = _d(pnl)
-            if pnl:
-                total += pnl * (self._rate() if currency == "USD" else 1)
-        return _money(total)
+            pnl = self._realized_pnl(session, user_id, since)
+        return _money(pnl.get("TRY", Decimal(0)) + (pnl["USD"] * self._rate() if pnl.get("USD") else 0))
+
+    @staticmethod
+    def _realized_pnl(session: Session, user_id: int, since: datetime | None = None) -> dict[str, Decimal]:
+        """Para birimi başına gerçekleşen kâr/zarar."""
+        rows = session.execute(
+            select(Transaction.currency, func.coalesce(func.sum(Transaction.realized_pnl), 0))
+            .where(Transaction.user_id == user_id, Transaction.kind == "SATIS",
+                   Transaction.created_at >= (since or start_of_trading_day()))
+            .group_by(Transaction.currency)
+        ).all()
+        return {currency: _d(pnl) for currency, pnl in rows}
+
+    def risk_quotes(self, user_id: int, symbol: str) -> RiskQuotes:
+        """Portföydeki varlıkların ve emir sembolünün gösterim fiyatları ile kur; kilit dışında çağrılır."""
+        with self.SessionLocal() as session:
+            symbols = set(session.scalars(select(Holding.symbol).where(Holding.user_id == user_id))) | {symbol}
+        futures = {sym: _fetch_pool.submit(self._display_price, sym) for sym in symbols}
+        rate = self._rate()
+        return RiskQuotes(rate, {sym: future.result() for sym, future in futures.items()})
+
+    def risk_state(self, user_id: int, symbol: str | None, quotes: RiskQuotes, session: Session | None = None) -> dict[str, Any]:
+        """Risk motorunun girdileri. `session` yazma kilidini tutan oturumsa değerler kesindir. Fiyatlar çekildikten
+        sonra eklenen bir sembol ağa çıkmadan maliyetiyle değerlenir. `symbol` None ise yalnızca kapı girdileri dolar."""
+        if session is None:
+            with self.SessionLocal() as own:
+                return self.risk_state(user_id, symbol, quotes, own)
+        user = self._user_or_error(session, user_id)
+        pnl = self._realized_pnl(session, user_id)
+        equity = position = Decimal(0)
+        if symbol is not None:
+            holdings = list(session.scalars(select(Holding).where(Holding.user_id == user_id)))
+            value = self._valuate(user, holdings, quotes.rate, dict(quotes.prices), lookup=lambda _: None)
+            equity = _d(value["totals"]["equity_try"])
+            position = sum((_d(h["market_value_try"]) for h in value["holdings"] if h["symbol"] == symbol), Decimal(0))
+        return {
+            "equity_try": equity, "position_value_try": position,
+            "daily_realized_pnl_try": _money(pnl.get("TRY", Decimal(0)) + pnl.get("USD", Decimal(0)) * quotes.rate),
+            "user_kill_switch": bool(user.kill_switch),
+            "global_kill_switch": self._global_kill_switch(session),
+        }
 
     def record_order(self, **fields: Any) -> int:
         """Denetim kaydı açar; `ip` verilirse yalnızca özeti saklanır."""

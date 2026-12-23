@@ -858,12 +858,8 @@ def fx_swap(body: FxSwapRequest, request: Request, user_id: int = Depends(author
 
 @app.post("/api/v1/users/{user_id}/copy", tags=["Portföy"])
 def copy_portfolio(request: Request, body: CopyRequest | None = None, user_id: int = Depends(authorize_user),
-                   svc: PortfolioService = Depends(get_portfolio_service),
                    orders: OrderService = Depends(get_order_service)) -> dict[str, Any]:
-    ip = client_ip(request)
-    orders.guard_bulk(user_id, ip)
-    result = svc.copy_portfolio(user_id, body.leader_id if body else None, ip=ip)
-    return {**result, "order_id": orders.record_bulk(user_id, result, ip)}
+    return orders.copy_portfolio(user_id, body.leader_id if body else None, ip=client_ip(request))
 
 
 # --------------------------------------------------------------------------- emir altyapısı (broker + risk motoru)
