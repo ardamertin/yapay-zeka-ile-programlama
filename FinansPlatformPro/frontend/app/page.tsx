@@ -11,14 +11,9 @@ import { SettingsMenu } from "@/components/SettingsMenu";
 import { ProfileMenu } from "@/components/ProfileMenu";
 import { SiteFooter } from "@/components/SiteFooter";
 import { PROTECTED_MEDIA } from "@/components/UserAvatar";
-import { MarketTerminal } from "@/components/modules/MarketTerminal";
-import { HeatmapRadar } from "@/components/modules/HeatmapRadar";
-import { TradingDesk } from "@/components/modules/TradingDesk";
-import { Optimizer } from "@/components/modules/Optimizer";
-import { League } from "@/components/modules/League";
-import { TradingCenter } from "@/components/modules/TradingCenter";
-import { BacktestPanel } from "@/components/modules/BacktestPanel";
-import { ModelKarnesi } from "@/components/modules/ModelKarnesi";
+import {
+  BacktestPanel, HeatmapRadar, League, MarketTerminal, ModelKarnesi, Optimizer, preloadModule, TradingCenter, TradingDesk,
+} from "@/components/modules/lazy";
 import { OPEN_MODULE_EVENT } from "@/lib/navigation";
 import { DATA_DELAY_NOTE, SERVER_CONNECTED, SERVER_CONNECTED_SHORT } from "@/lib/signalText";
 import { tabScrollLeft } from "@/lib/dataStatus";
@@ -159,6 +154,8 @@ function Dashboard() {
                     tabRefs.current[m.id] = el;
                   }}
                   onClick={() => setActive(m.id)}
+                  onPointerEnter={() => preloadModule(m.id)}
+                  onFocus={() => preloadModule(m.id)}
                   aria-current={on ? "page" : undefined}
                   className={`flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition lg:min-w-[150px] lg:flex-1 lg:shrink ${
                     on ? "bg-electric/15 ring-1 ring-electric/50" : "hover:bg-white/5"
