@@ -13,7 +13,6 @@ Yapay zekâ destekli programlama dersi projeleri (ağırlıklı Python).
 | `website` | NordicBrew e-ticaret sitesi üretimi |
 | `yapay-zeka-web-uretici` | Gemini ile web sayfası üretici |
 | `muzik-kod-performans-laboratuvari` | Müzik verisiyle kod performans ölçümü |
-| `FinansPlatformPro` | Finans platformu (backend + frontend) |
 | `FinansAI` | Streamlit tabanlı finans uygulaması |
 
 Her klasör, eski deposunun commit geçmişiyle birlikte taşınmıştır.
