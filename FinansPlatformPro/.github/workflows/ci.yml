@@ -65,6 +65,35 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  smoke:
+    name: Duman testi (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_PUBLIC_API_URL: https://api.example.invalid  # istekler tarayıcıda sahte API'ye yönlendirilir; ağa çıkılmaz
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: duman-testi-ekran-goruntuleri
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   pip-audit:
     name: Python bağımlılık güvenlik taraması (engellemez)
     runs-on: ubuntu-latest
