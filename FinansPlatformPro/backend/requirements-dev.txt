@@ -1,0 +1,3 @@
+# Geliştirme ve CI bağımlılıkları (canlı imajda kurulmaz)
+-r requirements.txt
+pytest==9.2.0

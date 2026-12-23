@@ -1,0 +1,22 @@
+# Yerel devir dosyaları (insan ↔ ajan); depoya girmez
+docs/SIRADAKI_GOREV.md
+docs/RAPOR.md
+
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env
+.pytest_cache/
+node_modules/
+.next/
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+.env.*
+!.env.example
+
+# Araştırma betiği çıktıları (scripts/toplu_backtest.py)
+reports/

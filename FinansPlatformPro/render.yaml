@@ -1,0 +1,41 @@
+# Render Blueprint — FastAPI arka ucu (Dashboard → New → Blueprint → bu depo)
+services:
+  - type: web
+    name: finans-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    # İstemci IP'si uygulamada X-Forwarded-For sağdan çözülür (TRUSTED_PROXY_HOPS, varsayılan 1); uvicorn'un seçtiği değer kullanılmaz
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: ENV                 # production: Swagger/ReDoc kapalı, /api/v1/health yalnızca {"status": "ok"}
+        value: production
+      - key: TRADING_MODE        # demo: yalnızca sanal PaperBroker. live, gerçek broker eklenmeden uygulamayı başlatmaz
+        value: demo
+      - key: APP_NAME            # Marka adı (tek kaynak)
+        sync: false
+      - key: APP_DOMAIN          # ör. alanadiniz.com.tr
+        sync: false
+      - key: DATABASE_URL        # Supabase → Connect → Session pooler bağlantı adresi
+        sync: false
+      - key: ALLOWED_ORIGINS     # YALNIZCA bu adresler: ör. https://finans-platform-pro.vercel.app,https://alanadiniz.com.tr
+        sync: false
+      - key: RATE_LIMIT_ENABLED  # IP bazlı hız sınırı (kayıt 3, giriş 10, işlem 30, AI 40 istek/dk)
+        value: "true"
+      - key: SECRET_KEY          # oturum belirteçleri ve IP özetlerini imzalar
+        generateValue: true
+      - key: RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v2 gizli anahtarı (boşsa doğrulama kapalı)
+        sync: false
+      - key: RECAPTCHA_ALLOWED_HOSTNAMES  # ör. finans-platform-pro.vercel.app,alanadiniz.com.tr
+        sync: false
+      - key: ADMIN_TOKEN         # /api/v1/security/logs denetim kaydı için (X-Admin-Token başlığı)
+        generateValue: true
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
