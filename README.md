@@ -14,5 +14,6 @@ Yapay zekâ destekli programlama dersi projeleri (ağırlıklı Python).
 | `yapay-zeka-web-uretici` | Gemini ile web sayfası üretici |
 | `muzik-kod-performans-laboratuvari` | Müzik verisiyle kod performans ölçümü |
 | `FinansAI` | Streamlit tabanlı finans uygulaması |
+| `dokumantasyon-uretici` | OpenAI ile kaynak koddan README üreten ve denetleyen araç |
 
 Her klasör, eski deposunun commit geçmişiyle birlikte taşınmıştır.
