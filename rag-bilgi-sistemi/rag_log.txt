@@ -1,0 +1,36 @@
+[2026-12-14 09:02:20]
+SORU : Yarı zamanlı personelin mesai saatleri nedir?
+CEVAP: Yarı zamanlı personelin çalışma saatleri 09:00-13:00 arasındadır.
+------------------------------------------------------------
+[2026-12-14 09:02:21]
+SORU : Yıllık izin talebi ne zaman yapılmalıdır?
+CEVAP: Yıllık izin talepleri en az 5 iş günü önceden bildirilmelidir.
+------------------------------------------------------------
+[2026-12-14 09:02:22]
+SORU : Sağlık raporu kaç gün içinde teslim edilmelidir?
+CEVAP: Sağlık raporları en geç 3 iş günü içinde İnsan Kaynakları birimine teslim edilmelidir.
+------------------------------------------------------------
+[2026-12-14 09:02:24]
+SORU : Uzaktan çalışma için kimden onay alınmalıdır?
+CEVAP: Uzaktan çalışma için birim yöneticisinin onayı gereklidir.
+------------------------------------------------------------
+[2026-12-14 09:02:26]
+SORU : Yarı zamanlı personellerin puantaj kayıtları ne zaman sisteme girilmelidir?
+CEVAP: Yarı zamanlı personellerin puantaj kayıtları, her ayın son iş günü mesai bitimine kadar İK portalına yüklenmelidir.
+------------------------------------------------------------
+[2026-12-14 09:02:29]
+SORU : Bilgi güvenliği ihlali olursa kime bildirilmelidir?
+CEVAP: Bilgi güvenliği ihlalleri Bilgi İşlem birimine bildirilmelidir.
+------------------------------------------------------------
+[2026-12-14 09:02:29]
+SORU : Çalışanlara yemek kartı veriliyor mu?
+CEVAP: Bu bilgi kurum belgesinde bulunmamaktadır.
+------------------------------------------------------------
+[2026-12-14 09:02:30]
+SORU : Şirketin kaç çalışanı vardır?
+CEVAP: Bu bilgi kurum belgesinde bulunmamaktadır.
+------------------------------------------------------------
+[2026-12-14 09:02:32]
+SORU : Maaşlar hangi gün ödenmektedir?
+CEVAP: Bu bilgi kurum belgesinde bulunmamaktadır.
+------------------------------------------------------------
