@@ -80,6 +80,14 @@ class RiskResult:
         return {"approved": self.approved, "summary": self.summary, "reasons": list(self.reasons), "checks": list(self.checks)}
 
 
+class RiskBlocked(Exception):
+    """Yazma kilidinin içindeki kesin risk kontrolü reddetti; işlem geri alınır, para hareketi olmaz."""
+
+    def __init__(self, result: RiskResult):
+        super().__init__(result.summary)
+        self.result = result
+
+
 def _kill_switch_checks(ctx: RiskContext, check: Any) -> None:
     check(
         "acil_durdurma_platform", "Platform acil durdurma", not ctx.global_kill_switch,

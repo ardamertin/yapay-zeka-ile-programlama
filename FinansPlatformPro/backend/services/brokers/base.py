@@ -4,7 +4,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, Callable
 
 STATUS_FILLED = "GERCEKLESTI"
 STATUS_PENDING = "BEKLIYOR"
@@ -31,6 +31,8 @@ class OrderRequest:
     sell_all: bool = False
     client_order_id: str | None = None  # denetim kaydı numarası; broker tarafında tekrar gönderimi engellemek için
     ip: str | None = None
+    # Kesin risk kontrolü: PaperBroker bakiye kilidinin içinde çağırır; reddederse `RiskBlocked` yükselir.
+    risk_check: Callable[..., None] | None = None
 
 
 @dataclass(frozen=True)

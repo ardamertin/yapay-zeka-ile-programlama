@@ -38,9 +38,11 @@ class PaperBroker(Broker):
             return previous[1]
         try:
             if order.side == SIDE_BUY:
-                fill = self.portfolio.buy(order.user_id, order.symbol, order.quantity, order.amount, ip=order.ip)
+                fill = self.portfolio.buy(order.user_id, order.symbol, order.quantity, order.amount, ip=order.ip,
+                                          risk_check=order.risk_check)
             elif order.side == SIDE_SELL:
-                fill = self.portfolio.sell(order.user_id, order.symbol, order.quantity, order.sell_all, ip=order.ip)
+                fill = self.portfolio.sell(order.user_id, order.symbol, order.quantity, order.sell_all, ip=order.ip,
+                                           risk_check=order.risk_check)
             else:
                 raise BrokerError(f"Geçersiz emir yönü: '{order.side}'. İzin verilen değerler: AL, SAT.", 422)
         except PortfolioError as exc:
