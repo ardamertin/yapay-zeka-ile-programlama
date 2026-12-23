@@ -1,0 +1,49 @@
+KuzeyYıldızı Havacılık & Uzay Sistemleri A.Ş. — Hangar Güvenliği, İHA Uçuş Operasyonları ve Teknik Bakım Yönetmeliği (Sürüm 3.2, Yürürlük: 01.01.2026)
+
+Madde 1 - Hangar Giriş Kartı: Hangar alanına yalnızca adına düzenlenmiş, fotoğraflı ve kırmızı şeritli KYH-H sınıfı hangar giriş kartı bulunan personel girebilir; kart her girişte turnikeye okutulmalı ve başka bir kişiye kesinlikle ödünç verilmemelidir.
+
+Madde 2 - Kayıp Kart Bildirimi: Hangar giriş kartını kaybeden personel, kaybı fark ettiği andan itibaren en geç 2 saat içinde Güvenlik Kontrol Merkezi'ne (dahili hat 4400) bildirmek zorundadır; kayıp kart sistemde derhal iptal edilir ve yeni kart için 750 TL kart yenileme ücreti maaştan kesilir.
+
+Madde 3 - Ziyaretçi Refakati: Hangara gelen ziyaretçiler turuncu renkli geçici ziyaretçi kartı alır, kart yalnızca giriş günü saat 18:00'e kadar geçerlidir ve ziyaretçiler hangar içinde her an en az bir KYH-H kartlı personel refakatinde bulunmalıdır.
+
+Madde 4 - Kişisel Koruyucu Donanım: Hangar zemininde bulunan herkes çelik burunlu güvenlik ayakkabısı ve yüksek görünürlüklü sarı yelek giymek zorundadır; motor test alanında bunlara ek olarak 30 dB ve üzeri gürültü azaltma değerine sahip kulaklık takmak zorunludur.
+
+Madde 5 - Sıcak İş İzni: Hangar içinde kaynak, taşlama veya açık alevle yapılacak her türlü sıcak iş için Hangar Güvenlik Şefi'nden en az 24 saat önce yazılı Sıcak İş İzni alınmalı ve çalışma süresince 6 kg'lık kuru kimyevi tozlu yangın söndürücü 3 metre mesafede hazır bulundurulmalıdır.
+
+Madde 6 - İHA Uçuş İzni Başvurusu: Şirkete ait tüm insansız hava araçları (İHA) için uçuş izni talebi, planlanan uçuştan en az 72 saat önce Uçuş Operasyonları Birimi'ne UOB-7 formu ile yapılmalıdır; acil arama-kurtarma görevlerinde bu süre 4 saate indirilebilir.
+
+Madde 7 - İHA Uçuş İzninin Geçerliliği: Onaylanan İHA uçuş izni yalnızca belirtilen tarih için 06:00 ile 20:00 saatleri arasında geçerlidir; gece uçuşları için Operasyon Direktörü'nün ayrıca ıslak imzalı onayı gereklidir.
+
+Madde 8 - Uçuş Öncesi Kontrol Listesi: Her İHA uçuşundan önce pilot ve gözlemci tarafından 27 maddelik Uçuş Öncesi Kontrol Listesi birlikte doldurulmalı ve imzalanmalıdır; listedeki tek bir maddenin bile uygun olmaması durumunda uçuş iptal edilir.
+
+Madde 9 - Rüzgar ve Fırtına Limiti: Ortalama rüzgar hızı 35 km/sa değerini veya ani rüzgar (hamle) hızı 45 km/sa değerini aştığında tüm İHA uçuşları derhal durdurulur; Meteoroloji Genel Müdürlüğü tarafından turuncu veya kırmızı fırtına uyarısı yayımlandığında o gün hiçbir İHA uçuşu planlanamaz.
+
+Madde 10 - Görüş ve Yağış Koşulları: Yatay görüş mesafesi 3 kilometrenin altına düştüğünde veya yoğun yağmur, kar ya da dolu yağışı başladığında İHA pilotu aracı en yakın güvenli iniş noktasına 10 dakika içinde indirmek zorundadır.
+
+Madde 11 - Azami Uçuş İrtifası ve Mesafe: Şirket İHA'ları yerden en fazla 120 metre irtifada uçurulabilir ve pilotun görüş hattından (VLOS) 500 metreden daha uzağa gönderilemez; havalimanlarına 9 kilometreden yakın bölgelerde uçuş yasaktır.
+
+Madde 12 - Pilot Görev Süresi: Bir İHA pilotu bir vardiyada toplam 4 saatten fazla aktif uçuş yapamaz ve her 90 dakikalık kesintisiz uçuştan sonra en az 20 dakika dinlenme molası vermek zorundadır.
+
+Madde 13 - Lityum-Polimer Batarya Depolama: Lityum-polimer (LiPo) bataryalar yalnızca yangına dayanıklı çelik batarya dolaplarında, 15°C ile 25°C arasındaki sıcaklıkta ve hücre başına 3,80 V depolama geriliminde saklanmalıdır; 40°C'nin üzerindeki ortamlarda batarya bırakmak kesinlikle yasaktır.
+
+Madde 14 - Batarya Şarj Kuralları: LiPo bataryalar yalnızca Şarj İstasyonu B-2'de, yanmaz şarj torbası içinde ve sürekli gözetim altında şarj edilebilir; şişmiş, ezilmiş veya 300 şarj döngüsünü doldurmuş bataryalar kırmızı etiketle işaretlenip 48 saat içinde Tehlikeli Atık Birimi'ne teslim edilir.
+
+Madde 15 - Bakım Kayıt Defteri Teslimi: Her vardiya sonunda teknisyenler yaptıkları tüm işlemleri Teknik Bakım Kayıt Defteri'ne işlemeli ve defteri gündüz vardiyası için en geç saat 17:30'da, gece vardiyası için en geç saat 07:30'da Bakım Planlama Ofisi'ne teslim etmelidir.
+
+Madde 16 - Periyodik Bakım Aralıkları: Her İHA 50 uçuş saatinde bir A-tipi bakıma, 200 uçuş saatinde bir C-tipi kapsamlı bakıma alınır; pervaneler ise uçuş saatinden bağımsız olarak her 25 uçuş saatinde bir çatlak ve balans kontrolünden geçirilir.
+
+Madde 17 - Tork Anahtarı Kalibrasyonu: Bakımda kullanılan tüm tork anahtarları 6 ayda bir akredite laboratuvarda kalibre edilir; kalibrasyon etiketinin süresi geçmiş bir aletle yapılan bakım işlemi geçersiz sayılır ve yeniden yapılır.
+
+Madde 18 - Alet Sayım Prosedürü: Yabancı Madde Hasarını (FOD) önlemek için her bakım işinin başında ve sonunda gölge panodaki aletler sayılır; bir aletin kayıp olduğu tespit edilirse alet bulunana kadar ilgili hava aracı uçuşa verilmez.
+
+Madde 19 - Kara Kutu Veri Yedekleme: Her İHA uçuşunun ardından uçuş veri kaydedicisindeki (kara kutu) veriler en geç 1 saat içinde şirketin şifreli sunucusuna yedeklenmelidir; bu veriler en az 5 yıl süreyle saklanır ve kaza durumunda 30 gün boyunca silinemez.
+
+Madde 20 - Olay ve Kaza Bildirimi: Herhangi bir İHA kazası, acil iniş veya yaralanmalı olay meydana geldiğinde pilot en geç 30 dakika içinde Emniyet Müdürü'ne telefonla haber vermeli ve 24 saat içinde yazılı Olay Raporu (OR-3 formu) düzenlemelidir.
+
+Madde 21 - Alkol ve Uyuşturucu Yasağı: Uçuş ve bakım personelinin görev başlangıcından önceki 12 saat içinde alkol tüketmesi yasaktır; vardiya başında rastgele yapılan alkol testinde 0,00 promil dışındaki her sonuç görevden derhal uzaklaştırma ile sonuçlanır.
+
+Madde 22 - Yakıt ve Kimyasal Döküntü: Hangar zeminine 1 litreden fazla yakıt, hidrolik sıvı veya kimyasal döküldüğünde bölge sarı-siyah şeritle çevrilir, emici granül serpilir ve Çevre Sağlığı Birimi'ne (dahili hat 4455) 15 dakika içinde bilgi verilir.
+
+Madde 23 - Hangar Kapılarının Kapatılması: Ana hangar kapıları her gün saat 22:00'de kapatılır ve kilitlenir; bu saatten sonra hangara giriş yalnızca nöbetçi güvenlik amirinin onayı ve kamera kaydı altında yapılabilir.
+
+Madde 24 - Yangın Tatbikatı: Hangarda her 3 ayda bir habersiz yangın ve tahliye tatbikatı yapılır; tüm personel alarm çaldıktan sonra en geç 4 dakika içinde B Kapısı önündeki 2 numaralı toplanma alanına ulaşmalıdır.
