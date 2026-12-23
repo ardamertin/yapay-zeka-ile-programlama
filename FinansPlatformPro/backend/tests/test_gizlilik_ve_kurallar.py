@@ -47,14 +47,17 @@ def test_owner_sees_full_portfolio_others_see_public_view(client):  # noqa: F811
     assert public["totals"]["return_pct"] == full["totals"]["return_pct"]
 
 
-def test_user_list_shows_balances_only_for_own_row(client):  # noqa: F811
+def test_user_list_shows_private_fields_only_for_own_row(client):  # noqa: F811
     a, ah = signup(client, "birinci")
     b, bh = signup(client, "ikinci_uye")
     for me, headers in ((a, ah), (b, bh)):
         rows = {u["id"]: u for u in client.get("/api/v1/users", headers=headers).json()}
         assert set(rows) == {a, b}
         assert rows[me]["balances"] == {"TRY": 100000.0, "USD": 10000.0}
-        assert not PRIVATE_KEYS & all_keys(rows[a if me == b else b])
+        assert rows[me]["has_password"] is True and rows[me]["password_upgrade_required"] is False
+        other = rows[a if me == b else b]
+        assert set(other) == {"id", "username", "display_name", "created_at", "has_avatar_image"}
+        assert not PRIVATE_KEYS & all_keys(other)
 
 
 def test_copy_and_leaderboard_do_not_depend_on_public_view(client):  # noqa: F811
