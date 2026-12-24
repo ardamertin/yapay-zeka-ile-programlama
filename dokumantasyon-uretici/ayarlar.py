@@ -8,6 +8,8 @@ KALITE_RAPORU = os.path.join(CIKTI_KLASORU, "kalite_raporu.txt")
 GECMIS_DOSYASI = os.path.join(PROJE_KLASORU, "logs", "islem_gecmisi.csv")
 
 MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.6-luna")
+# Yerel modeller yavaş olabildiği için saniye cinsinden değiştirilebilir
+ZAMAN_ASIMI = float(os.environ.get("OPENAI_TIMEOUT", "180"))
 KARAKTER_SINIRI = 20000
 
 DILLER = {".py": "Python", ".java": "Java", ".cpp": "C++"}

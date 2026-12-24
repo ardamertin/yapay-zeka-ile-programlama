@@ -1,6 +1,6 @@
 import openai
 
-from ayarlar import BASLIKLAR, MODEL
+from ayarlar import BASLIKLAR, MODEL, ZAMAN_ASIMI
 
 ANALIZ_TALIMATI = """Sen deneyimli bir yazılım mimarısın. Yanıtını Türkçe ve Markdown olarak yaz.
 Yalnızca verilen koda dayan; kodda olmayan sınıf, metot veya bağımlılık uydurma.
@@ -30,7 +30,7 @@ class YapayZekaHatasi(Exception):
 def modele_sor(talimat, mesaj):
     # openai hatalarının özgün metni anahtarın bir kısmını içerebildiği için ekrana yazılmaz
     try:
-        istemci = openai.OpenAI(timeout=180)
+        istemci = openai.OpenAI(timeout=ZAMAN_ASIMI)
         yanit = istemci.responses.create(model=MODEL, instructions=talimat, input=mesaj)
     except (openai.AuthenticationError, openai.PermissionDeniedError):
         raise YapayZekaHatasi("Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz")
