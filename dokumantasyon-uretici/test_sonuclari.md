@@ -1,19 +1,21 @@
 # Test Sonuçları
 
-Çalıştırma: 23.12.2026, Linux, Python 3.13, openai 3.76.1. Saatler UTC'dir.
+Son çalıştırma: 24.12.2026, Windows 11, Python 3.12.10, openai 3.76.1. Saatler yereldir.
+İlk çalıştırma 23.12.2026'da Linux'ta yapıldı; CSV'deki 23.12 satırları ona aittir ve UTC'dir.
 
-Bu testler geçerli bir API anahtarı olmadan çalıştırıldı. Model yanıtı gerektiren testler **yapılmadı** ve
-aşağıda böyle işaretlendi. Hata testlerinde bilerek geçersiz bir anahtar veya kapalı bir adres kullanıldı.
+`OPENAI_API_KEY` tanımlı ama **süresi dolmuş**: OpenAI her isteğe 401 `expired_secret_key` döndürdü.
+Model listesi de alınamadığı için `gpt-5.6-luna` erişimi doğrulanamadı ve başka model denenemedi.
+Model yanıtı gerektiren testler bu yüzden geçmedi. Ağ hatası testi kapalı bir yerel adresle yapıldı.
 
 | Test | Girdi / koşul | Gerçek sonuç | Durum |
 |---|---|---|---|
-| T1 | Geçerli Java dosyası | Geçerli anahtar gerekiyor | YAPILMADI |
-| T2 | Python + C++ + Java klasörü | Üç dosya okundu ve dilleri doğru belirlendi; analiz ve belgeler için geçerli anahtar gerekiyor | YAPILMADI |
+| T1 | Geçerli Java dosyası | Dosya okundu, API isteği 401 ile reddedildi; README oluşmadı | BAŞARISIZ |
+| T2 | Python + C++ + Java klasörü | Üç dosya okundu ve dilleri doğru belirlendi; istekler 401 ile reddedildi, analiz ve belge oluşmadı | BAŞARISIZ |
 | T3 | `hatali/` (boş .py ve .txt) | İkisi de atlandı, nedenleri yazıldı, program menüye döndü | BAŞARILI |
 | T4 | `olmayan.java` | "Dosya bulunamadı" mesajı verildi, menüye dönüldü | BAŞARILI |
-| T5 | `eksik_readme.md` | Puan 40/100, 4 eksik başlık ile tablo ve kod bloğu eksikleri bildirildi; modelle düzeltme ve yeniden puanlama denenemedi | KISMEN |
-| T6 | Ağ yok / geçersiz anahtar | Hatalar kaydedildi, mevcut README'nin MD5 özeti değişmedi | BAŞARILI |
-| T7 | `a/hesap.py` ve `b/hesap.py` | Ad üretimi çakışmadı: `a_hesap_py.md`, `b_hesap_py.md`; belgelerin yazılması denenemedi | KISMEN |
+| T5 | `eksik_readme.md` | Puan 40/100, 4 eksik başlık ile tablo ve kod bloğu eksikleri bildirildi; modelle düzeltme denendi, 401 ile reddedildi, yeniden puanlama yapılamadı | KISMEN |
+| T6 | Ağ yok / süresi dolmuş anahtar | Hatalar kaydedildi, mevcut README'nin MD5 özeti değişmedi | BAŞARILI |
+| T7 | `a/hesap.py` ve `b/hesap.py` | Ad üretimi çakışmadı: `a_hesap_py.md`, `b_hesap_py.md`; analiz 401 ile reddedildiği için belgeler yazılamadı | KISMEN |
 | T8 | Üç kod öğesini README ile karşılaştırma | README üretilemediği için karşılaştırılamadı | YAPILMADI |
 
 ## Kanıtlar
@@ -47,11 +49,17 @@ Kalite: 40/100
 **T6** (`logs/islem_gecmisi.csv` satırları; ekran görüntüsü: `ekran_goruntuleri/klasor_analizi_hata_yonetimi.png`)
 
 ```text
-2026-12-23 12:08:39,src/BankaHesabi.java,Java,BAŞARISIZ,1.31,Ağ hatası: API'ye bağlanılamadı
-2026-12-23 12:08:43,BankaHesabi.java,Java,BAŞARISIZ,0.54,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:49,src/BankaHesabi.java,Java,BAŞARISIZ,7.85,Ağ hatası: API'ye bağlanılamadı
+2026-12-24 13:39:30,proje/src/BankaHesabi.java,Java,BAŞARISIZ,0.12,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
 ```
 
-README'nin MD5 özeti iki hatadan önce ve sonra aynıydı: `6a16beda1a977f9e3e2f831c2cff5e8c`
+README'nin MD5 özeti hatalardan önce ve sonra aynıydı: `6cbe9ccb7ffae0a0c262b682d9ad79f2`
+
+**Notlar**
+
+- T5 ve T6'da `output/README.md` yerine `eksik_readme.md` kopyası kullanıldı. Üretilmiş belge sanılmasın diye
+  testten sonra silindi. `output/kalite_raporu.txt` bu örnek belgenin T5 raporudur.
+- Ekran görüntüleri gerçek Windows konsol penceresindendir; menü girdilerini bir test betiği verdi.
 
 ## T8 için kaynaktaki doğru değerler
 

@@ -41,7 +41,10 @@ Varsayılan model `gpt-5.6-luna`. Değiştirmek için: `$env:OPENAI_MODEL = "mod
 
 ## Tamamlanmayanlar
 
-- T1, T2 ve T8 ile T5 ve T7'nin model gerektiren kısmı geçerli anahtarla çalıştırılmadı.
-- Bu yüzden `output/` klasörü henüz yok.
-- `gpt-5.6-luna` modelinin hesapta erişilebilir olduğu doğrulanmadı.
+- API anahtarının süresi dolmuş (401 `expired_secret_key`). T1 ve T2 denendi ama geçmedi; T8 yapılamadı;
+  T5 ve T7'nin model gerektiren kısmı eksik.
+- Bu yüzden `output/README.md` ve `output/docs/` yok. `output/kalite_raporu.txt` yalnızca T5'teki eksik
+  örnek belgenin raporudur.
+- `gpt-5.6-luna` modelinin hesapta erişilebilir olduğu doğrulanamadı.
+- Anahtar yenilenince T1, T2, T5, T7 ve T8 tekrar çalıştırılmalı.
 - İsteğe bağlı ek özellikler (Mermaid, dil seçimi) yapılmadı.

@@ -16,3 +16,19 @@
 2026-12-23 12:09:50,proje/src/geometri.cpp,C++,BAŞARISIZ,0.32,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
 2026-12-23 12:09:50,proje/src/hesaplama.py,Python,BAŞARISIZ,0.39,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
 2026-12-23 12:09:57,README.md,Markdown,DENETLENDİ,0.48,"İlk 40, son 40"
+2026-12-24 13:39:29,eksik_readme.md,-,ATLANDI,0.00,Desteklenmeyen uzantı
+2026-12-24 13:39:30,ayni_isim/a/hesap.py,Python,BAŞARISIZ,0.57,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:30,ayni_isim/b/hesap.py,Python,BAŞARISIZ,0.15,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:30,hatali/bos.py,Python,ATLANDI,0.00,Dosya boş
+2026-12-24 13:39:30,hatali/notlar.txt,-,ATLANDI,0.00,Desteklenmeyen uzantı
+2026-12-24 13:39:30,proje/src/BankaHesabi.java,Java,BAŞARISIZ,0.12,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:30,proje/src/geometri.cpp,C++,BAŞARISIZ,0.17,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:31,proje/src/hesaplama.py,Python,BAŞARISIZ,0.15,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
+2026-12-24 13:39:36,README.md,Markdown,DENETLENDİ,0.68,"İlk 40, son 40"
+2026-12-24 13:39:39,bos.py,Python,ATLANDI,0.00,Dosya boş
+2026-12-24 13:39:39,notlar.txt,-,ATLANDI,0.00,Desteklenmeyen uzantı
+2026-12-24 13:39:39,olmayan.java,Java,BAŞARISIZ,0.00,Dosya bulunamadı
+2026-12-24 13:39:49,src/BankaHesabi.java,Java,BAŞARISIZ,7.85,Ağ hatası: API'ye bağlanılamadı
+2026-12-24 13:39:56,src/geometri.cpp,C++,BAŞARISIZ,7.23,Ağ hatası: API'ye bağlanılamadı
+2026-12-24 13:40:04,src/hesaplama.py,Python,BAŞARISIZ,7.44,Ağ hatası: API'ye bağlanılamadı
+2026-12-24 13:40:45,BankaHesabi.java,Java,BAŞARISIZ,0.67,Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz
