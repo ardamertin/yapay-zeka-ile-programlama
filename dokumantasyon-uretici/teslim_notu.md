@@ -9,19 +9,42 @@ py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-API anahtarı yalnızca `OPENAI_API_KEY` ortam değişkeninden okunur. "Hesabınız için ortam değişkenlerini
-düzenleyin" penceresinde kullanıcı değişkeni olarak tanımlayın ve terminali yeniden açın.
-Program `.env` dosyası okumaz; `.env.example` yalnızca değişken adlarını gösterir.
+## Kullanılan model
 
-Varsayılan model `gpt-5.6-luna`. Değiştirmek için: `$env:OPENAI_MODEL = "model-adi"`
+Testler ve belgeler **OpenAI modeliyle değil, bilgisayarda ücretsiz çalışan yerel Ollama modeliyle**
+(`qwen2.5-coder:3b`) üretildi. Program `openai` kütüphanesini kullanır; adres ortam değişkeniyle Ollama'ya yönlendirilir.
+Kodda yalnızca zaman aşımı `OPENAI_TIMEOUT` ile ayarlanabilir yapıldı.
 
-## Çalıştırma
+Modeli bir kez hazırlamak için:
 
 ```powershell
+winget install --id Ollama.Ollama -e
+ollama pull qwen2.5-coder:3b
+ollama create dokuman-uretici -f Modelfile
+```
+
+## Çalıştırma ve gösterim
+
+Aşağıdaki değerler yalnızca açık olan PowerShell penceresinde geçerlidir:
+
+```powershell
+$env:OPENAI_BASE_URL = "http://localhost:11434/v1/"
+$env:OPENAI_API_KEY = "ollama"
+$env:OPENAI_MODEL = "dokuman-uretici"
+$env:OPENAI_TIMEOUT = "900"
 .venv\Scripts\python main.py
 ```
 
-Örnek: 2'yi seçip `test_kaynaklari/proje` yazın, ardından 3 ile belgeyi denetleyin.
+1. Ollama'nın açık olduğunu `ollama list` ile kontrol edin.
+2. Menüden 1'i seçip `test_kaynaklari/proje/src/BankaHesabi.java` yazın (bu bilgisayarda yaklaşık 4 dakika).
+3. `output/README.md` dosyasını açıp gösterin.
+4. Menüden 3 ile kalite kontrolünü, 4 ile işlem geçmişini gösterin.
+
+Klasör analizi için 2'yi seçip `test_kaynaklari/proje` yazın (yaklaşık 12 dakika). Gösterim `output/README.md`
+dosyasını yeniler; eskisi zaman damgalı yedeklenir.
+
+OpenAI ile çalıştırmak için `OPENAI_BASE_URL` tanımlanmaz, geçerli bir `OPENAI_API_KEY` ve model adı verilir.
+Program `.env` dosyası okumaz; `.env.example` yalnızca değişken adlarını gösterir.
 
 ## Dosyalar
 
@@ -31,6 +54,7 @@ Varsayılan model `gpt-5.6-luna`. Değiştirmek için: `$env:OPENAI_MODEL = "mod
 - `yapay_zeka.py`: API çağrıları ve hata yönetimi
 - `kalite.py`: puanlama ve kalite raporu
 - `gecmis.py`: CSV işlem geçmişi
+- `Modelfile`: yerel Ollama modelinin ayarları
 
 ## Notlar
 
@@ -38,13 +62,10 @@ Varsayılan model `gpt-5.6-luna`. Değiştirmek için: `$env:OPENAI_MODEL = "mod
 - 20.000 karakteri aşan dosya kırpılmaz, bildirilip atlanır; yarım koddan yanlış analiz çıkmasın diye.
 - Var olan README üzerine yazılmadan önce zaman damgalı yedeği alınır.
 - `output/docs` içindeki eski belgeler silinmez, yalnızca aynı adlı olanlar yenilenir.
+- `output/` belgelerindeki model hataları elle düzeltildi; ayrıntılar `test_sonuclari.md` dosyasında.
 
-## Tamamlanmayanlar
+## Tamamlanmayanlar ve kısıtlar
 
-- API anahtarının süresi dolmuş (401 `expired_secret_key`). T1 ve T2 denendi ama geçmedi; T8 yapılamadı;
-  T5 ve T7'nin model gerektiren kısmı eksik.
-- Bu yüzden `output/README.md` ve `output/docs/` yok. `output/kalite_raporu.txt` yalnızca T5'teki eksik
-  örnek belgenin raporudur.
-- `gpt-5.6-luna` modelinin hesapta erişilebilir olduğu doğrulanamadı.
-- Anahtar yenilenince T1, T2, T5, T7 ve T8 tekrar çalıştırılmalı.
+- OpenAI modelleriyle başarılı çalıştırma yapılmadı (hesapta kredi yok).
+- 3B'lik yerel model hata yapabiliyor ve başlıkları her zaman doğru yazmıyor (ham puanlar 60-90 arası).
 - İsteğe bağlı ek özellikler (Mermaid, dil seçimi) yapılmadı.
