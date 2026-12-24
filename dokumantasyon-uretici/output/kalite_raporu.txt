@@ -1,0 +1,9 @@
+Tarih: 2026-12-24 14:38:45
+Belge: README.md
+İlk puan: 100/100
+Son puan: 100/100
+İlk belgede eksik başlıklar: yok
+Son belgede eksik başlıklar: yok
+Son belgedeki tüm eksikler: yok
+Yeniden üretim: gerekmedi
+Not: Puan yalnızca biçimi ölçer, açıklamaların doğruluğunu garanti etmez.
