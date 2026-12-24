@@ -1,9 +1,9 @@
-Tarih: 2026-12-24 13:39:36
+Tarih: 2026-12-24 14:38:45
 Belge: README.md
-İlk puan: 40/100
-Son puan: 40/100
-İlk belgede eksik başlıklar: Dosya Yapısı, Sınıf ve Metotlar, Hata ve Sınır Durumları, Geliştirme Önerileri
-Son belgede eksik başlıklar: Dosya Yapısı, Sınıf ve Metotlar, Hata ve Sınır Durumları, Geliştirme Önerileri
-Son belgedeki tüm eksikler: Eksik başlık: Dosya Yapısı, Eksik başlık: Sınıf ve Metotlar, Eksik başlık: Hata ve Sınır Durumları, Eksik başlık: Geliştirme Önerileri, Geçerli Markdown tablosu yok, Kullanım örneği (dolu kod bloğu) yok
-Yeniden üretim: başarısız (Kimlik doğrulama hatası: API anahtarı geçersiz veya yetkisiz)
+İlk puan: 100/100
+Son puan: 100/100
+İlk belgede eksik başlıklar: yok
+Son belgede eksik başlıklar: yok
+Son belgedeki tüm eksikler: yok
+Yeniden üretim: gerekmedi
 Not: Puan yalnızca biçimi ölçer, açıklamaların doğruluğunu garanti etmez.
